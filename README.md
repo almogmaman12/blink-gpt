@@ -6,3 +6,6 @@ Build with Java 17, Android SDK 35 and Gradle 8.9: `gradle :app:assembleDebug`. 
 
 ## Market prices
 Optional personal-use, unofficial Yahoo Finance regular-session quotes. Only ticker symbols are requested. Prices may be delayed, cached or unavailable; no guarantee of uptime or real-time data. Check the provider's terms before use or redistribution. Imported transaction history is not assumed to be complete; valuations derived from net trades are provisional.
+
+## 0.4 portfolio toolkit
+Local daily USD securities snapshots, allocation and exclusions, editable monthly plan and allocation-gap illustration, future-value calculator, historical quote research, ChatGPT prompts, encrypted portable backups, optional device credential at launch, PDF sharing for assisted extraction, and calendar reminder handoff. Yahoo query1/query2 are two endpoints of the same provider, not independent sources. Historical charts are raw closing prices; no fabricated fundamentals. No automated trading, paid API, or server.

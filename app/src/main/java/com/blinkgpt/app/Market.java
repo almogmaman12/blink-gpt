@@ -21,11 +21,23 @@ final class Market {
   return q;
  }
  static JSONObject fetch(String ticker)throws Exception{
+  String s=symbol(ticker);if(s.isEmpty())throw new IOException("Invalid ticker");return parse(chart(s,"1d"),s,System.currentTimeMillis());
+ }
+
+ static String download(String host,String path)throws Exception{
+  HttpURLConnection c=(HttpURLConnection)new URL("https://"+host+path).openConnection();
+  c.setInstanceFollowRedirects(false);c.setConnectTimeout(6000);c.setReadTimeout(6000);c.setRequestProperty("Accept","application/json");c.setRequestProperty("User-Agent","Mozilla/5.0 BlinkGPT personal portfolio");
+  try{int status=c.getResponseCode();if(status!=200)throw new IOException("HTTP "+status);try(InputStream in=c.getInputStream()){return new String(Statement.read(in,2*1024*1024),StandardCharsets.UTF_8);}}finally{c.disconnect();}
+ }
+ static String chart(String s,String range)throws Exception{
+  String path="/v8/finance/chart/"+s+"?interval=1d&range="+range;
+  try{return download("query1.finance.yahoo.com",path);}catch(Exception first){return download("query2.finance.yahoo.com",path);}
+ }
+ static JSONObject fetchHistory(String ticker)throws Exception{
   String s=symbol(ticker);if(s.isEmpty())throw new IOException("Invalid ticker");
-  URL url=new URL("https://query1.finance.yahoo.com/v8/finance/chart/"+s+"?interval=1d&range=1d");
-  HttpURLConnection c=(HttpURLConnection)url.openConnection();
-  c.setInstanceFollowRedirects(false);c.setConnectTimeout(7000);c.setReadTimeout(7000);c.setRequestProperty("Accept","application/json");c.setRequestProperty("User-Agent","BlinkGPT/0.3 personal portfolio");
-  try{int status=c.getResponseCode();if(status!=200)throw new IOException("HTTP "+status);try(InputStream in=c.getInputStream()){return parse(new String(Statement.read(in,1024*1024),StandardCharsets.UTF_8),s,System.currentTimeMillis());}}finally{c.disconnect();}
+  String raw=chart(s,"3mo");JSONObject quote=parse(raw,s,System.currentTimeMillis());JSONObject r=new JSONObject(raw).getJSONObject("chart").getJSONArray("result").getJSONObject(0);JSONArray ts=r.optJSONArray("timestamp"),cl=r.getJSONObject("indicators").getJSONArray("quote").getJSONObject(0).optJSONArray("close"),h=new JSONArray();
+  if(ts!=null&&cl!=null)for(int i=0;i<Math.min(ts.length(),cl.length());i++){double v=cl.optDouble(i,Double.NaN);long t=ts.optLong(i,0);if(Double.isFinite(v)&&v>0&&t>0)h.put(new JSONObject().put("date",java.time.Instant.ofEpochSecond(t).atZone(java.time.ZoneId.of("America/New_York")).toLocalDate().toString()).put("value",v));}
+  return quote.put("history",h);
  }
  static boolean fresh(JSONObject q,long now){long fetched=q.optLong("fetchedAt",0);return fetched>0&&fetched<=now&&now-fetched<300000;}
 }

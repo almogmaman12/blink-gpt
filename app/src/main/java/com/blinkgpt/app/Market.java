@@ -30,7 +30,7 @@ final class Market {
   try{int status=c.getResponseCode();if(status!=200)throw new IOException("HTTP "+status);try(InputStream in=c.getInputStream()){return new String(Statement.read(in,2*1024*1024),StandardCharsets.UTF_8);}}finally{c.disconnect();}
  }
  static String chart(String s,String range)throws Exception{
-  String path="/v8/finance/chart/"+s+"?interval=1d&range="+range;
+  String path="/v8/finance/chart/"+s+"?interval=1d&range="+range+"&events=div%2Csplits";
   try{return download("query1.finance.yahoo.com",path);}catch(Exception first){return download("query2.finance.yahoo.com",path);}
  }
  static JSONObject fetchFx()throws Exception{return parse(chart("USDILS=X","1d"),"USDILS=X",System.currentTimeMillis());}
@@ -38,7 +38,7 @@ final class Market {
   String s=symbol(ticker);if(s.isEmpty())throw new IOException("Invalid ticker");
   String raw=chart(s,"3mo");JSONObject quote=parse(raw,s,System.currentTimeMillis());JSONObject r=new JSONObject(raw).getJSONObject("chart").getJSONArray("result").getJSONObject(0);JSONArray ts=r.optJSONArray("timestamp"),cl=r.getJSONObject("indicators").getJSONArray("quote").getJSONObject(0).optJSONArray("close"),h=new JSONArray();
   if(ts!=null&&cl!=null)for(int i=0;i<Math.min(ts.length(),cl.length());i++){double v=cl.optDouble(i,Double.NaN);long t=ts.optLong(i,0);if(Double.isFinite(v)&&v>0&&t>0)h.put(new JSONObject().put("date",java.time.Instant.ofEpochSecond(t).atZone(java.time.ZoneId.of("America/New_York")).toLocalDate().toString()).put("value",v));}
-  return quote.put("history",h);
+  JSONObject events=r.optJSONObject("events");if(events!=null)quote.put("corporateActions",events);JSONObject meta=r.getJSONObject("meta");for(String k:new String[]{"exchangeName","fullExchangeName","instrumentType","longName","shortName","exchangeTimezoneName"})if(meta.has(k)&&!meta.isNull(k))quote.put(k,meta.get(k));return quote.put("history",h);
  }
 
  static JSONObject parseFinnhub(String raw,String s,long now)throws Exception{

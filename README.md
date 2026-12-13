@@ -14,3 +14,5 @@ Includes indicative USD/ILS conversion, imported cash-flow summaries, and price 
 
 ## 0.5
 Optional Android WorkManager background price checks (30-minute minimum configured interval; OS scheduling may delay). Finnhub token is optional US quote fallback, never exported; Yahoo works without a token. Local PDF text extraction for text PDFs with review/copy; scanned documents still require assisted extraction. XIRR and TWR use a separate, user-verified complete USD account valuation ledger; XIRR currently rejects withdrawals/multiple-sign patterns. Neither return is inferred from incomplete trade history.
+
+Android home-screen widget with private-by-default shortcut and optional holding/transaction counts. News link opens the provider website; no in-app news feed is claimed.

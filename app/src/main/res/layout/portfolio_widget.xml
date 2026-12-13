@@ -1,0 +1,4 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/widget_root" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:gravity="center_vertical" android:padding="16dp" android:background="@drawable/widget_background">
+<TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Blink GPT" android:textColor="#76DFB2" android:textStyle="bold" android:textSize="20sp"/>
+<TextView android:id="@+id/widget_subtitle" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Open portfolio" android:textColor="#EEF5FB" android:textSize="13sp" android:maxLines="2"/>
+</LinearLayout>

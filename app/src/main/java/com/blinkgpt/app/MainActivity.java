@@ -76,6 +76,7 @@ public class MainActivity extends Activity {
  Set<String> quoteSymbols(){
   Set<String> out=new TreeSet<>();
   for(String section:new String[]{"holdings","transactions"}){JSONArray rows=arr(section);for(int i=0;i<rows.length();i++){JSONObject row=rows.optJSONObject(i);if(row==null)continue;if(section.equals("transactions")&&!Arrays.asList("buy","sell").contains(val(row,"type")))continue;String s=Market.symbol(val(row,"symbol"));if(!s.isEmpty())out.add(s);}}
+  JSONArray alerts=new ToolsPage(this).alerts();for(int i=0;i<alerts.length();i++){JSONObject r=alerts.optJSONObject(i);if(r!=null&&!r.optBoolean("triggered")){String s=Market.symbol(r.optString("symbol"));if(!s.isEmpty())out.add(s);}}
   return out;
  }
  void requestQuotes(boolean force){
@@ -86,8 +87,8 @@ public class MainActivity extends Activity {
   if(todo.isEmpty())return;
   if(todo.size()>25)todo=new ArrayList<>(todo.subList(0,25));
   final List<String> batch=todo;quoteBusy=true;lastAttempt=now;quoteErrors.clear();
-  marketIo.execute(()->{Map<String,JSONObject> fetched=new TreeMap<>();Map<String,String> errors=new TreeMap<>();for(String s:batch){try{fetched.put(s,Market.fetch(s));}catch(Exception e){errors.put(s,e.getMessage()==null?"Unavailable":e.getMessage());}}
-   runOnUiThread(()->{if(isFinishing()||isDestroyed())return;quoteBusy=false;if(!marketEnabled())return;quoteErrors=errors;try{for(var e:fetched.entrySet())quotes.put(e.getKey(),e.getValue());getPreferences(0).edit().putString("quotes",quotes.toString()).apply();new ToolsPage(this).capture();}catch(Exception ignored){}if(tab.equals("Portfolio"))screen("Portfolio");});
+  marketIo.execute(()->{Map<String,JSONObject> fetched=new TreeMap<>();Map<String,String> errors=new TreeMap<>();for(String s:batch){try{fetched.put(s,Market.fetch(s));}catch(Exception e){errors.put(s,e.getMessage()==null?"Unavailable":e.getMessage());}}try{fetched.put("USDILS=X",Market.fetchFx());}catch(Exception e){errors.put("USDILS=X","Exchange rate unavailable");}
+   runOnUiThread(()->{if(isFinishing()||isDestroyed())return;quoteBusy=false;if(!marketEnabled())return;quoteErrors=errors;try{for(var e:fetched.entrySet())quotes.put(e.getKey(),e.getValue());getPreferences(0).edit().putString("quotes",quotes.toString()).apply();new ToolsPage(this).capture();new ToolsPage(this).checkAlerts();}catch(Exception ignored){}if(tab.equals("Portfolio"))screen("Portfolio");});
   });
  }
  String quoteDate(long seconds){if(seconds<=0)return "Unknown";return new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm z",Locale.US).format(new Date(seconds*1000));}
@@ -153,7 +154,7 @@ public class MainActivity extends Activity {
   button(c,"Import JSON backup",()->pick("application/json",PICK_DOC,false));
   button(root,"Clear all local portfolio data",()->new AlertDialog.Builder(this).setTitle("Delete local data?").setMessage("This removes confirmed holdings and transactions from this device.").setNegativeButton("Cancel",null).setPositiveButton("Delete",(d,w)->{data=new JSONObject();save();getPreferences(0).edit().remove("history").remove("plan").remove("excluded").remove("quotes").apply();quotes=new JSONObject();screen("Portfolio");}).show());
  }
- String report(){JSONObject export;try{export=new JSONObject(data.toString());if(marketEnabled())export.put("marketEstimates",marketValuations());}catch(Exception e){export=data;}return "Analyze my confirmed Blink portfolio and separately labeled market estimates. Check quote timestamps and currency; regular-session prices may be delayed or cached. Net imported trades are not necessarily complete holdings. Do not infer missing cash, cost basis, or dividends from credits. Do not combine currencies without FX. Numeric strings represent imported decimals.\n\n"+export.toString();}
+ String report(){JSONObject export;try{export=new JSONObject(data.toString());if(marketEnabled()){export.put("marketEstimates",marketValuations());if(quotes.has("USDILS=X"))export.put("usdIls",quotes.getJSONObject("USDILS=X"));}}catch(Exception e){export=data;}return "Analyze my confirmed Blink portfolio and separately labeled market estimates. Check quote timestamps and currency; regular-session prices may be delayed or cached. Net imported trades are not necessarily complete holdings. Do not infer missing cash, cost basis, or dividends from credits. Do not combine currencies without FX. Numeric strings represent imported decimals.\n\n"+export.toString();}
  void copy(String s){((android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("Blink GPT",s));toast("Copied. Paste into ChatGPT.");}
  void shareText(String s){startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,s),"Share to ChatGPT"));}
  void shareImages(){if(images.isEmpty())return;copy(PROMPT);Intent i=new Intent(images.size()==1?Intent.ACTION_SEND:Intent.ACTION_SEND_MULTIPLE).setType("image/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION).putExtra(Intent.EXTRA_TEXT,PROMPT);if(images.size()==1)i.putExtra(Intent.EXTRA_STREAM,images.get(0));else i.putParcelableArrayListExtra(Intent.EXTRA_STREAM,images);ClipData clip=ClipData.newRawUri("Screenshot",images.get(0));for(int n=1;n<images.size();n++)clip.addItem(new ClipData.Item(images.get(n)));i.setClipData(clip);startActivity(Intent.createChooser(i,"Share screenshots to ChatGPT"));}

@@ -9,3 +9,5 @@ Optional personal-use, unofficial Yahoo Finance regular-session quotes. Only tic
 
 ## 0.4 portfolio toolkit
 Local daily USD securities snapshots, allocation and exclusions, editable monthly plan and allocation-gap illustration, future-value calculator, historical quote research, ChatGPT prompts, encrypted portable backups, optional device credential at launch, PDF sharing for assisted extraction, and calendar reminder handoff. Yahoo query1/query2 are two endpoints of the same provider, not independent sources. Historical charts are raw closing prices; no fabricated fundamentals. No automated trading, paid API, or server.
+
+Includes indicative USD/ILS conversion, imported cash-flow summaries, and price alerts checked during quote refresh while the app is active. Alerts are not a continuous background feed. No broker conversion rates or missing dividends are estimated.

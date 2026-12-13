@@ -40,11 +40,13 @@ final class ToolsPage {
   Map<String,Double> values=values("USD",true);double total=values.values().stream().mapToDouble(x->x).sum();
   a.label(c,"Tracked securities (USD): "+money(total),19,ACCENT,true);a.label(c,(complete("USD",true)?"All tracked positions priced.":"Partial or stale valuation.")+" Excludes cash and selected symbols.",12,MUTED,false);
   if(total>0)for(var e:values.entrySet()){a.label(c,e.getKey()+"  "+money(e.getValue())+"  •  "+String.format(Locale.US,"%.1f%%",e.getValue()/total*100),14,FG,false);ProgressBar b=new ProgressBar(a,null,android.R.attr.progressBarStyleHorizontal);b.setMax(1000);b.setProgress((int)Math.round(e.getValue()/total*1000));c.addView(b);}
+  fxSummary(c,total);
   a.button(c,"Choose symbols to exclude from analysis",()->exclude());
   JSONArray h=history();a.label(c,"Recorded securities value (USD)",17,FG,true);a.label(c,"Snapshots only, includes excluded symbols, not a total-return chart. Deposits and trades can change its value.",12,MUTED,false);
   if(h.length()>1){Line chart=new Line(a,h);c.addView(chart,new LinearLayout.LayoutParams(-1,a.dp(150)));JSONObject first=h.optJSONObject(0),last=h.optJSONObject(h.length()-1);a.label(c,first.optString("date")+"  →  "+last.optString("date"),12,MUTED,false);if(first.optString("signature").equals(last.optString("signature"))&&first.optDouble("value",0)>0)a.label(c,"Snapshot change (not investment return): "+String.format(Locale.US,"%+.2f%%",(last.optDouble("value")/first.optDouble("value")-1)*100),13,MUTED,false);}
   else a.label(c,"More recorded trading days are needed for a chart.",13,MUTED,false);
   a.button(c,"Record current snapshot",()->{capture();a.screen("Portfolio");});
+  cashFlowSummary(c);
  }
  void exclude(){List<String> list=new ArrayList<>(a.quoteSymbols());Set<String> set=excluded();boolean[] checks=new boolean[list.size()];for(int i=0;i<checks.length;i++)checks[i]=set.contains(list.get(i));new AlertDialog.Builder(a).setTitle("Exclude from analysis (not deletion)").setMultiChoiceItems(list.toArray(new String[0]),checks,(d,i,b)->checks[i]=b).setNegativeButton("Cancel",null).setPositiveButton("Save",(d,w)->{for(int i=0;i<checks.length;i++){if(checks[i])set.add(list.get(i));else set.remove(list.get(i));}p().edit().putStringSet("excluded",set).apply();a.screen(a.tab);}).show();}
  void plan(){
@@ -75,12 +77,51 @@ final class ToolsPage {
   for(String[] row:prompts)a.button(c,row[0],()->a.shareText(row[1]+" Verify current market data, separate facts from forecasts, and do not assume missing data.\n"+reportContext()));
   a.button(c,"Copy complete context",()->a.copy(reportContext()));a.button(c,"Import structured ChatGPT response",()->a.edit("","Review imported holdings / transactions",false));
  }
+
+ JSONArray alerts(){try{return new JSONArray(p().getString("priceAlerts","[]"));}catch(Exception e){return new JSONArray();}}
+ void priceAlerts(LinearLayout c){
+  a.label(c,"Price alerts",19,FG,true);a.label(c,"Checked when the app refreshes quotes; not background monitoring. A triggered alert is disabled until recreated.",12,MUTED,false);
+  JSONArray list=alerts();for(int i=0;i<list.length();i++){JSONObject o=list.optJSONObject(i);if(o==null)continue;int idx=i;a.label(c,o.optString("symbol")+" "+o.optString("direction")+" "+o.optString("currency")+" "+money(o.optDouble("target"))+(o.optBoolean("triggered")?" • triggered":""),14,FG,false);a.button(c,"Remove alert "+(i+1),()->{JSONArray next=alerts();next.remove(idx);p().edit().putString("priceAlerts",next.toString()).apply();a.screen("Settings");});}
+  a.button(c,"Create price alert",()->{
+   LinearLayout l=a.column();EditText symbol=field(l,"Ticker",""),target=field(l,"Target quote price",""),currency=field(l,"Quote currency (USD / ILS etc.)","USD");Spinner direction=new Spinner(a);direction.setAdapter(new ArrayAdapter<>(a,android.R.layout.simple_spinner_dropdown_item,new String[]{"at or above","at or below"}));l.addView(direction);
+   AlertDialog d=new AlertDialog.Builder(a).setTitle("Price alert").setView(l).setNegativeButton("Cancel",null).setPositiveButton("Save",null).create();d.setOnShowListener(x->d.getButton(-1).setOnClickListener(v->{try{String s=Market.symbol(symbol.getText().toString()),cc=currency.getText().toString().trim().toUpperCase(Locale.ROOT);double price=Double.parseDouble(target.getText().toString());if(s.isEmpty()||!cc.matches("[A-Z]{3}")||!Double.isFinite(price)||price<=0)throw new IllegalArgumentException();JSONArray next=alerts();next.put(new JSONObject().put("symbol",s).put("currency",cc).put("target",price).put("direction",direction.getSelectedItem().toString()));p().edit().putString("priceAlerts",next.toString()).apply();d.dismiss();if(android.os.Build.VERSION.SDK_INT>=33&&a.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED)a.requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},91);a.lastAttempt=0;a.screen("Settings");}catch(Exception e){target.setError("Enter a valid ticker, currency and positive price");}}));d.show();
+  });
+ }
+ void checkAlerts(){
+  JSONArray rows=alerts();boolean changed=false;
+  for(int i=0;i<rows.length();i++){JSONObject r=rows.optJSONObject(i);if(r==null||r.optBoolean("triggered"))continue;JSONObject q=a.quotes.optJSONObject(r.optString("symbol"));if(q==null||!Market.fresh(q,System.currentTimeMillis())||System.currentTimeMillis()/1000-q.optLong("quoteTime")>3*86400||!q.optString("currency").equals(r.optString("currency")))continue;double price=q.optDouble("price",Double.NaN),target=r.optDouble("target",Double.NaN);if(!Double.isFinite(price)||!Double.isFinite(target))continue;boolean hit=r.optString("direction").equals("at or above")?price>=target:price<=target;if(!hit)continue;
+   String msg=r.optString("symbol")+" "+q.optString("currency")+" "+money(price)+" • quote "+a.quoteDate(q.optLong("quoteTime"));a.toast("Price alert: "+msg);
+   try{r.put("triggered",true);changed=true;NotificationManager nm=(NotificationManager)a.getSystemService(Context.NOTIFICATION_SERVICE);nm.createNotificationChannel(new NotificationChannel("market_alerts","Market alerts",NotificationManager.IMPORTANCE_DEFAULT));if(android.os.Build.VERSION.SDK_INT<33||a.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)==android.content.pm.PackageManager.PERMISSION_GRANTED){PendingIntent open=PendingIntent.getActivity(a,0,new Intent(a,MainActivity.class),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);nm.notify(1000+i,new Notification.Builder(a,"market_alerts").setSmallIcon(android.R.drawable.ic_dialog_info).setContentTitle("Blink GPT price alert").setContentText(msg).setVisibility(Notification.VISIBILITY_PRIVATE).setContentIntent(open).setAutoCancel(true).build());}}catch(Exception ignored){}
+  }if(changed)p().edit().putString("priceAlerts",rows.toString()).apply();
+ }
+ void cashFlowSummary(LinearLayout c){
+  JSONArray rows=a.arr("transactions");Map<String,Double> deposits=new TreeMap<>(),withdrawals=new TreeMap<>(),fees=new TreeMap<>(),credits=new TreeMap<>(),dividends=new TreeMap<>(),monthBuys=new TreeMap<>();
+  String month=LocalDate.now().toString().substring(0,7);
+  for(int i=0;i<rows.length();i++){JSONObject r=rows.optJSONObject(i);if(r==null)continue;String cc=r.optString("currency","UNKNOWN"),type=r.optString("type");double amount=r.optDouble("amount",Double.NaN),fee=r.optDouble("fee",Double.NaN);if(Double.isFinite(fee))fees.merge(cc,Math.abs(fee),Double::sum);if(!Double.isFinite(amount))continue;
+   if(type.equals("deposit"))deposits.merge(cc,Math.abs(amount),Double::sum);
+   if(type.equals("withdrawal"))withdrawals.merge(cc,Math.abs(amount),Double::sum);
+   if(type.equals("credit"))credits.merge(cc,amount,Double::sum);
+   if(type.equals("dividend"))dividends.merge(cc,amount,Double::sum);
+   if(type.equals("buy")&&r.optString("date").startsWith(month)&&cc.equals("USD"))monthBuys.merge(r.optString("symbol"),Math.abs(amount),Double::sum);
+  }
+  a.label(c,"Imported cash flows",18,FG,true);for(var map:Arrays.asList(deposits,withdrawals,credits,dividends,fees)){String label=map==deposits?"Deposits":map==withdrawals?"Withdrawals":map==credits?"Unclassified credits":map==dividends?"Dividends":"Reported fee column";for(var e:map.entrySet())a.label(c,label+" • "+e.getKey()+" "+money(e.getValue()),14,FG,false);}
+  a.label(c,"Purchases this month ("+month+")",15,FG,true);for(var e:monthBuys.entrySet())a.label(c,e.getKey()+"  $"+money(e.getValue()),14,FG,false);
+  if(monthBuys.isEmpty())a.label(c,"No USD purchases in imported history for this month.",12,MUTED,false);
+  a.label(c,"Imported rows may be incomplete. Credits are not assumed to be dividends; fee totals may not include separate fee transactions.",12,MUTED,false);
+ }
+ void fxSummary(LinearLayout c,double total){
+  JSONObject fx=a.quotes.optJSONObject("USDILS=X");if(fx==null){a.label(c,"USD/ILS quote unavailable",12,MUTED,false);return;}
+  double rate=fx.optDouble("price",Double.NaN);if(!Double.isFinite(rate)||rate<=0||!fx.optString("currency").equals("ILS"))return;
+  a.label(c,"Approx. ILS "+money(total*rate),17,ACCENT,true);a.label(c,"USD/ILS "+String.format(Locale.US,"%.4f",rate)+" • "+a.quoteDate(fx.optLong("quoteTime"))+" • indicative rate, not broker conversion",12,MUTED,false);
+ }
+
  void settings(){LinearLayout c=a.card(a.root);a.label(c,"Privacy, backup & updates",21,FG,true);
   a.label(c,"Protect screenshots of this app using Android's secure window flag.",13,MUTED,false);a.button(c,p().getBoolean("secureWindow",false)?"Allow app screenshots":"Block app screenshots",()->{boolean next=!p().getBoolean("secureWindow",false);p().edit().putBoolean("secureWindow",next).apply();if(next)a.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);else a.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);a.screen("Settings");});
   a.button(c,p().getBoolean("deviceLock",false)?"Disable launch authentication":"Require device authentication at launch",()->{android.app.KeyguardManager km=(android.app.KeyguardManager)a.getSystemService(Context.KEYGUARD_SERVICE);if(!km.isDeviceSecure()){a.toast("Configure a device screen lock first.");return;}a.authForSetting();});
   a.button(c,"Export encrypted backup",()->password("Encrypt backup",pw->{try{JSONObject backup=new JSONObject().put("portfolio",a.data).put("plan",config()).put("history",history()).put("excluded",new JSONArray(excluded()));String raw=Vault.encrypt(backup.toString(),pw);a.exportPending=raw;a.startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/json").putExtra(Intent.EXTRA_TITLE,"blink-gpt-encrypted.json").addCategory(Intent.CATEGORY_OPENABLE),MainActivity.SAVE);}catch(Exception e){a.toast("Backup encryption failed");}}));
   a.button(c,"Restore encrypted backup",()->a.pick("application/json",MainActivity.PICK_DOC,false));
   a.button(c,"Clear recorded snapshots",()->new AlertDialog.Builder(a).setTitle("Clear chart history?").setNegativeButton("Cancel",null).setPositiveButton("Clear",(d,w)->{p().edit().remove("history").apply();a.screen("Settings");}).show());
+  priceAlerts(c);
   a.button(c,"Check GitHub builds",()->open("https://github.com/almogmaman12/blink-gpt/actions"));
   a.label(c,"Backups use AES-GCM with a password-derived key. Device storage itself is not separately encrypted by this app. Launch authentication is not background-session locking.",12,MUTED,false);
  }

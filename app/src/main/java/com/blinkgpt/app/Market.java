@@ -33,6 +33,7 @@ final class Market {
   String path="/v8/finance/chart/"+s+"?interval=1d&range="+range;
   try{return download("query1.finance.yahoo.com",path);}catch(Exception first){return download("query2.finance.yahoo.com",path);}
  }
+ static JSONObject fetchFx()throws Exception{return parse(chart("USDILS=X","1d"),"USDILS=X",System.currentTimeMillis());}
  static JSONObject fetchHistory(String ticker)throws Exception{
   String s=symbol(ticker);if(s.isEmpty())throw new IOException("Invalid ticker");
   String raw=chart(s,"3mo");JSONObject quote=parse(raw,s,System.currentTimeMillis());JSONObject r=new JSONObject(raw).getJSONObject("chart").getJSONArray("result").getJSONObject(0);JSONArray ts=r.optJSONArray("timestamp"),cl=r.getJSONObject("indicators").getJSONArray("quote").getJSONObject(0).optJSONArray("close"),h=new JSONArray();

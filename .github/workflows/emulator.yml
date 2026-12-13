@@ -34,9 +34,20 @@ jobs:
           arch: x86_64
           target: google_apis
           disable-animations: true
-          script: gradle --no-daemon :app:connectedDebugAndroidTest
+          script: |
+            gradle --no-daemon :app:connectedDebugAndroidTest
+            mkdir -p ui-screens
+            for name in home chatgpt import tools; do
+              adb exec-out run-as com.blinkgpt.app cat "cache/ui-screens/$name.png" > "ui-screens/$name.png"
+              test -s "ui-screens/$name.png"
+            done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: emulator-test-results
           path: app/build/outputs/androidTest-results/
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: redesigned-ui-screenshots
+          path: ui-screens/

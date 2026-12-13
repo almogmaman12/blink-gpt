@@ -265,6 +265,23 @@ final class Hebrew {
   words.put("credit","זיכוי");
   words.put("tax","מס");
   words.put("fee","עמלה");
+  words.put("Recommended","מומלץ");
+  words.put("Import a Blink CSV","ייבוא CSV מ־Blink");
+  words.put("Choose Blink report","בחירת דוח Blink");
+  words.put("Other ways to import","דרכים נוספות לייבוא");
+  words.put("Choose one or more screenshots of your account","בחר צילום מסך אחד או יותר של החשבון");
+  words.put("Read embedded text or scan locally","חילוץ טקסט או זיהוי מקומי");
+  words.put("Review extracted holdings and transactions","בדיקת ההחזקות והעסקאות שחולצו");
+  words.put("Import tools","כלי ייבוא");
+  words.put("Grant access to a folder containing reports","מתן גישה לתיקייה המכילה דוחות");
+  words.put("Find matching reports and review them","איתור דוחות מתאימים ובדיקתם");
+  words.put("Your positions","ההחזקות שלך");
+  words.put("Confirmed imported quantities","כמויות מאומתות שיובאו");
+  words.put("Estimated quantities from net imported trades","כמויות משוערות לפי העסקאות שיובאו");
+  words.put("Manage portfolio data","ניהול נתוני התיק");
+  words.put("Update your holdings and transactions","עדכון החזקות ועסקאות");
+  words.put("Search your imported transactions","חיפוש בעסקאות שיובאו");
+  words.put("Only ticker symbols are sent to the quote provider. Prices may be delayed or unavailable.","רק סימולי ניירות הערך נשלחים לספק המחירים. ייתכן שהמחירים מעוכבים או לא זמינים.");
  }
  static String text(String s){return words.getOrDefault(s,s);}
 }

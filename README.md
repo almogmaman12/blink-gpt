@@ -39,3 +39,5 @@ Report folder scanning uses Android's Storage Access Framework to identify Blink
 
 ## 0.9 navigation and visual redesign
 Five persistent primary destinations (Home, ChatGPT, Research, Plan, More), a quote-aware portfolio hero with honest partial/estimated labels, recorded history sparkline, compact holdings and recent activity, searchable transaction history, explicit ChatGPT task groups and categorized advanced tool screens. All existing data stores remain unchanged; advanced controls remain reachable. Responsive content width is capped at 720dp for larger displays; Hebrew primary navigation supported. Smoke tests cover the new destinations. No mock prices are shown in production.
+
+The import page highlights the recommended Blink CSV workflow and groups alternate formats. Holdings are separated from transaction history. Automated emulator screenshots use synthetic demonstration values and are collected as a GitHub Actions artifact; they are not actual brokerage data or generated mockups.

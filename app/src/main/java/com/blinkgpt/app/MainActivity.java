@@ -45,7 +45,7 @@ public class MainActivity extends Activity {
  void screen(String name){
   int priorScroll=name.equals(tab)&&pageScroll!=null?pageScroll.getScrollY():0;tab=name;HomeUi ui=new HomeUi(this);ui.shell(name);
   if(name.equals("Portfolio")){requestQuotes(false);ui.home();}
-  else if(name.equals("Holdings")){requestQuotes(false);portfolio();}
+  else if(name.equals("Holdings")){requestQuotes(false);ui.holdings();}
   else if(name.equals("Activity"))ui.activity();
   else if(name.equals("Performance"))new ToolsPage(this).dashboard();
   else if(name.equals("AI"))new ChatStudio(this).screen();
@@ -176,15 +176,22 @@ public class MainActivity extends Activity {
   }catch(Exception e){runOnUiThread(()->toast("Folder access unavailable. Choose the folder again."));}});
  }
 
+
  void imports(){
-  LinearLayout c=card(root);label(c,"Screenshots",21,FG,true);label(c,"Share directly from Android or select multiple Blink screenshots. Offline OCR supports Latin text; use ChatGPT for Hebrew and layout interpretation.",14,MUTED,false);
-  button(c,"Select screenshots",()->pick("image/*",PICK_IMAGE,true));if(!images.isEmpty()){label(c,images.size()+" screenshot(s) selected",14,ACCENT,true);button(c,"Read text on device",()->ocr(0,new StringBuilder()));button(c,"Read Hebrew + English locally",()->localOcr(null));button(c,"Share screenshots to ChatGPT",()->shareImages());}
-  button(c,"Copy ChatGPT extraction prompt",()->copy(PROMPT));
-  button(c,"Paste ChatGPT JSON",()->edit("","Review imported data",false));
-  LinearLayout d=card(root);label(d,"Broker report",21,FG,true);label(d,"Blink CSV reports are detected automatically. Other Excel .xlsx and CSV files support manual column mapping. Original files are not uploaded.",14,MUTED,false);button(d,"Choose report / JSON",()->pick("*/*",PICK_DOC,false));
-  button(d,"Choose PDF for ChatGPT-assisted extraction",()->pick("application/pdf",PICK_DOC,false));
-  button(d,"Select report folder",()->chooseReportFolder());button(d,"Scan selected folder for Blink CSV",()->{String path=getPreferences(0).getString("reportFolder","");scanReportFolder(path.isEmpty()?null:Uri.parse(path));});label(d,"Android grants access only to the folder you select. Import still requires review; Gmail attachments can be shared or saved to this folder.",12,MUTED,false);
-  button(root,"Enter holdings manually",()->edit("{\"holdings\":[{\"symbol\":\"\",\"quantity\":null,\"value\":null,\"cost\":null,\"currency\":\"\"}]}","Review imported data",false));
+  HomeUi ui=new HomeUi(this);LinearLayout recommended=card(root);recommended.setBackground(shape(0xff203b34,22));
+  label(recommended,"Recommended",12,ACCENT,true);label(recommended,"Import a Blink CSV",23,FG,true);label(recommended,"Export your transaction report from Blink as CSV. The app recognizes its columns automatically and lets you review the results before saving.",14,MUTED,false);ui.primary(recommended,"Choose Blink report",()->pick("*/*",PICK_DOC,false));
+  LinearLayout c=card(root);ui.section(c,"Other ways to import",null,null);
+  ui.tile(c,"import","Select screenshots","Choose one or more screenshots of your account",()->pick("image/*",PICK_IMAGE,true));
+  if(!images.isEmpty()){
+   label(c,images.size()+" screenshot(s) selected",14,ACCENT,true);button(c,"Read Hebrew + English locally",()->localOcr(null));button(c,"Share screenshots to ChatGPT",()->shareImages());button(c,"Read text on device",()->ocr(0,new StringBuilder()));
+  }
+  ui.divider(c);ui.tile(c,"import","PDF statement","Read embedded text or scan locally",()->pick("application/pdf",PICK_DOC,false));
+  ui.divider(c);ui.tile(c,"chat","Paste ChatGPT JSON","Review extracted holdings and transactions",()->edit("","Review imported data",false));button(c,"Copy ChatGPT extraction prompt",()->copy(PROMPT));
+  LinearLayout d=card(root);ui.section(d,"Import tools",null,null);
+  ui.tile(d,"import","Select report folder","Grant access to a folder containing reports",()->chooseReportFolder());ui.divider(d);
+  ui.tile(d,"search","Scan selected folder for Blink CSV","Find matching reports and review them",()->{String path=getPreferences(0).getString("reportFolder","");scanReportFolder(path.isEmpty()?null:Uri.parse(path));});ui.divider(d);
+  ui.tile(d,"tools","Enter holdings manually","Advanced: edit structured portfolio data",()->edit("{\"holdings\":[{\"symbol\":\"\",\"quantity\":null,\"value\":null,\"cost\":null,\"currency\":\"\"}]}","Review imported data",false));
+  label(d,"Excel and generic CSV column mapping remain available in the report picker. Original files are not uploaded automatically.",12,MUTED,false);
  }
  void exports(){
   LinearLayout c=card(root);label(c,"ChatGPT export",21,FG,true);label(c,"Send confirmed portfolio data with dates, original currencies and transaction history. Review before sharing.",14,MUTED,false);

@@ -20,4 +20,19 @@ public class AppSmokeTest{
    });
   }
  }
+
+ @Test public void captureRedesignedScreens() throws Exception{
+  try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
+   scenario.onActivity(a->{try{a.getPreferences(0).edit().clear().commit();a.data=new JSONObject("{\"asOf\":\"2025-01-01\",\"holdings\":[{\"symbol\":\"DEMO\",\"quantity\":\"2\",\"value\":125,\"cost\":100,\"currency\":\"USD\"}],\"transactions\":[{\"date\":\"2025-01-01\",\"type\":\"buy\",\"symbol\":\"DEMO\",\"amount\":\"-100\",\"currency\":\"USD\"}]}");a.screen("Portfolio");}catch(Exception e){throw new AssertionError(e);}});
+   capture("home");
+   scenario.onActivity(a->a.screen("AI"));capture("chatgpt");
+   scenario.onActivity(a->a.screen("Import"));capture("import");
+   scenario.onActivity(a->a.screen("Tools"));capture("tools");
+   scenario.onActivity(a->{a.data=new JSONObject();a.getPreferences(0).edit().clear().commit();});
+  }
+ }
+ void capture(String name)throws Exception{
+  android.app.Instrumentation i=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation();i.waitForIdleSync();android.graphics.Bitmap bitmap=i.getUiAutomation().takeScreenshot();assertNotNull(bitmap);
+  java.io.File dir=new java.io.File(i.getTargetContext().getCacheDir(),"ui-screens");assertTrue(dir.isDirectory()||dir.mkdirs());try(java.io.FileOutputStream out=new java.io.FileOutputStream(new java.io.File(dir,name+".png"))){assertTrue(bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG,100,out));}finally{bitmap.recycle();}
+ }
 }

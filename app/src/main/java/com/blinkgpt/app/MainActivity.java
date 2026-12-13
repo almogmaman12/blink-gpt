@@ -27,7 +27,7 @@ public class MainActivity extends Activity {
  LinearLayout root; String tab="Portfolio", exportPending=""; JSONObject data; ArrayList<Uri> images=new ArrayList<>();
  final ExecutorService io=Executors.newSingleThreadExecutor();
  boolean busy=false;
- @Override public void onCreate(Bundle b){super.onCreate(b);getWindow().setStatusBarColor(BG);getWindow().setNavigationBarColor(BG);data=load();screen("Portfolio");handle(getIntent());}
+ @Override public void onCreate(Bundle b){super.onCreate(b);getWindow().setStatusBarColor(BG);getWindow().setNavigationBarColor(BG);data=load();loadQuotes();screen("Portfolio");handle(getIntent());}
  @Override protected void onNewIntent(Intent i){super.onNewIntent(i);setIntent(i);handle(i);}
  JSONObject load(){try{return new JSONObject(getPreferences(0).getString("portfolio","{}"));}catch(Exception e){return new JSONObject();}}
  JSONArray arr(String name){JSONArray a=data.optJSONArray(name);return a==null?new JSONArray():a;}
@@ -45,7 +45,7 @@ public class MainActivity extends Activity {
   label(outer,"Blink GPT",30,FG,true);label(outer,"PRIVATE  •  READ-ONLY  •  LOCAL",12,ACCENT,true);
   LinearLayout nav=new LinearLayout(this);for(String n:new String[]{"Portfolio","Import","Export"}){TextView t=text(n,15,n.equals(name)?ACCENT:MUTED,true);t.setGravity(Gravity.CENTER);t.setPadding(0,dp(15),0,dp(15));nav.addView(t,new LinearLayout.LayoutParams(0,-2,1));t.setOnClickListener(v->screen(n));}outer.addView(nav);
   ScrollView scroll=new ScrollView(this);outer.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));root=column();scroll.addView(root);
-  if(name.equals("Portfolio"))portfolio();else if(name.equals("Import"))imports();else exports();
+  if(name.equals("Portfolio")){portfolio();requestQuotes(false);}else if(name.equals("Import"))imports();else exports();
  }
  String val(JSONObject o,String k){return o.isNull(k)?"":o.optString(k,"");}
  String show(JSONObject o,String k){String s=val(o,k);return s.isEmpty()?"—":s;}
@@ -57,6 +57,7 @@ public class MainActivity extends Activity {
   for(var e:totals.entrySet())label(c,e.getKey()+" "+String.format(Locale.US,"%,.2f",e.getValue()),29,ACCENT,true);
   if(unknown>0)label(c,unknown+" holding(s) missing value or currency; totals are partial.",13,MUTED,false);
   label(c,"Snapshot values only • not live market prices",12,MUTED,false);
+  marketCard();
   label(root,"Holdings ("+h.length()+")",20,FG,true);
   for(int i=0;i<h.length();i++){JSONObject o=h.optJSONObject(i);if(o==null)continue;LinearLayout item=card(root);label(item,show(o,"symbol")+"    "+show(o,"currency")+" "+show(o,"value"),19,FG,true);label(item,"Shares "+show(o,"quantity")+"  •  Cost "+show(o,"cost"),14,MUTED,false);}
   label(root,"Transactions ("+t.length()+")",20,FG,true);
@@ -64,6 +65,75 @@ public class MainActivity extends Activity {
   if(t.length()>30)label(root,"Showing last 30 imported rows; export includes all.",12,MUTED,false);
   button(root,"Import portfolio data",()->screen("Import"));button(root,"Edit or review saved JSON",()->edit(data.toString(),"Replace saved data",true));
  }
+
+ final ExecutorService marketIo=Executors.newSingleThreadExecutor();
+ JSONObject quotes=new JSONObject();
+ Map<String,String> quoteErrors=new TreeMap<>();
+ boolean quoteBusy=false;
+ long lastAttempt=0;
+ boolean marketEnabled(){return getPreferences(0).getBoolean("marketEnabled",false);}
+ void loadQuotes(){try{quotes=new JSONObject(getPreferences(0).getString("quotes","{}"));}catch(Exception ignored){quotes=new JSONObject();}}
+ Set<String> quoteSymbols(){
+  Set<String> out=new TreeSet<>();
+  for(String section:new String[]{"holdings","transactions"}){JSONArray rows=arr(section);for(int i=0;i<rows.length();i++){JSONObject row=rows.optJSONObject(i);if(row==null)continue;if(section.equals("transactions")&&!Arrays.asList("buy","sell").contains(val(row,"type")))continue;String s=Market.symbol(val(row,"symbol"));if(!s.isEmpty())out.add(s);}}
+  return out;
+ }
+ void requestQuotes(boolean force){
+  if(!marketEnabled()||quoteBusy||isFinishing()||isDestroyed())return;
+  Set<String> symbols=quoteSymbols();if(symbols.isEmpty())return;
+  long now=System.currentTimeMillis();if(!force&&now-lastAttempt<300000)return;
+  List<String> todo=new ArrayList<>();for(String s:symbols){JSONObject q=quotes.optJSONObject(s);if(force||q==null||!Market.fresh(q,now))todo.add(s);}
+  if(todo.isEmpty())return;
+  if(todo.size()>25)todo=new ArrayList<>(todo.subList(0,25));
+  final List<String> batch=todo;quoteBusy=true;lastAttempt=now;quoteErrors.clear();
+  marketIo.execute(()->{Map<String,JSONObject> fetched=new TreeMap<>();Map<String,String> errors=new TreeMap<>();for(String s:batch){try{fetched.put(s,Market.fetch(s));}catch(Exception e){errors.put(s,e.getMessage()==null?"Unavailable":e.getMessage());}}
+   runOnUiThread(()->{if(isFinishing()||isDestroyed())return;quoteBusy=false;if(!marketEnabled())return;quoteErrors=errors;try{for(var e:fetched.entrySet())quotes.put(e.getKey(),e.getValue());getPreferences(0).edit().putString("quotes",quotes.toString()).apply();}catch(Exception ignored){}if(tab.equals("Portfolio"))screen("Portfolio");});
+  });
+ }
+ String quoteDate(long seconds){if(seconds<=0)return "Unknown";return new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm z",Locale.US).format(new Date(seconds*1000));}
+ JSONArray marketPositions(){
+  JSONArray confirmed=arr("holdings");if(confirmed.length()>0)return confirmed;
+  Map<String,java.math.BigDecimal> qty=new TreeMap<>();Map<String,String> currencies=new TreeMap<>();Set<String> conflicting=new HashSet<>();
+  JSONArray rows=arr("transactions");for(int i=0;i<rows.length();i++){JSONObject o=rows.optJSONObject(i);if(o==null)continue;String s=Market.symbol(val(o,"symbol")),type=val(o,"type"),cc=val(o,"currency");if(s.isEmpty()||!Arrays.asList("buy","sell").contains(type))continue;
+   try{java.math.BigDecimal q=new java.math.BigDecimal(val(o,"quantity")).abs();if(type.equals("sell"))q=q.negate();qty.put(s,qty.getOrDefault(s,java.math.BigDecimal.ZERO).add(q));String old=currencies.putIfAbsent(s,cc);if(old!=null&&!old.equals(cc))conflicting.add(s);}catch(Exception e){conflicting.add(s);}
+  }
+  JSONArray result=new JSONArray();for(var e:qty.entrySet()){try{if(e.getValue().signum()!=0)result.put(new JSONObject().put("symbol",e.getKey()).put("quantity",e.getValue().stripTrailingZeros().toPlainString()).put("currency",conflicting.contains(e.getKey())?"UNKNOWN":currencies.get(e.getKey())));}catch(Exception ignored){}}
+  return result;
+ }
+ JSONArray marketValuations(){
+  JSONArray rows=marketPositions(),out=new JSONArray();
+  for(int i=0;i<rows.length();i++){JSONObject row=rows.optJSONObject(i);if(row==null)continue;String s=Market.symbol(val(row,"symbol"));JSONObject q=quotes.optJSONObject(s);if(q==null)continue;
+   try{JSONObject v=new JSONObject(q.toString());v.put("quantity",row.opt("quantity"));v.put("positionBasis",arr("holdings").length()>0?"confirmed snapshot":"net imported trades; incomplete history possible");
+    double qty=row.optDouble("quantity",Double.NaN),price=q.getDouble("price"),cost=row.optDouble("cost",Double.NaN);boolean same=val(row,"currency").equals(q.getString("currency"));
+    if(Double.isFinite(qty)&&qty>0&&Double.isFinite(qty*price)){v.put("estimatedValue",qty*price);if(same&&arr("holdings").length()>0&&Double.isFinite(cost)&&cost>=0)v.put("estimatedUnrealizedPL",qty*price-cost);}
+    v.put("holdingCurrency",val(row,"currency"));v.put("currencyMatches",same);out.put(v);
+   }catch(Exception ignored){}
+  }return out;
+ }
+ void marketCard(){
+  LinearLayout c=card(root);label(c,"Market prices",21,FG,true);
+  if(!marketEnabled()){label(c,"Free, unofficial Yahoo Finance quotes. May be delayed or unavailable. Only ticker symbols are sent to the provider; portfolio quantities and transactions remain on device.",14,MUTED,false);button(c,"Enable market prices",()->{getPreferences(0).edit().putBoolean("marketEnabled",true).apply();requestQuotes(true);screen("Portfolio");});return;}
+  label(c,"Yahoo Finance • unofficial • regular session • delay not guaranteed",12,MUTED,false);
+  button(c,quoteBusy?"Refreshing…":"Refresh prices",()->{requestQuotes(true);screen("Portfolio");});
+  boolean provisional=arr("holdings").length()==0;label(c,provisional?"Estimated from net imported trades; verify complete history and corporate actions.":"Estimated using confirmed snapshot share quantities.",13,MUTED,false);
+  JSONArray positions=marketPositions(),values=marketValuations();Map<String,JSONObject> bySymbol=new HashMap<>();for(int i=0;i<values.length();i++){JSONObject v=values.optJSONObject(i);if(v!=null)bySymbol.put(val(v,"symbol"),v);}
+  TreeMap<String,Double> sums=new TreeMap<>();int missing=0;long oldest=Long.MAX_VALUE;
+  for(int i=0;i<positions.length();i++){JSONObject p=positions.optJSONObject(i);if(p==null)continue;String s=Market.symbol(val(p,"symbol"));JSONObject v=bySymbol.get(s);if(v==null){missing++;label(c,show(p,"symbol")+": quote unavailable",14,MUTED,false);continue;}
+   String cc=v.optString("currency");double price=v.optDouble("price"),value=v.optDouble("estimatedValue",Double.NaN);oldest=Math.min(oldest,v.optLong("quoteTime"));
+   label(c,s+"  "+cc+" "+String.format(Locale.US,"%,.2f",price),17,FG,true);
+   label(c,"Quote: "+quoteDate(v.optLong("quoteTime"))+(Market.fresh(v,System.currentTimeMillis())?"":" • cached"),12,MUTED,false);
+   if(Double.isFinite(value)){sums.put(cc,sums.getOrDefault(cc,0d)+value);label(c,"Estimated position: "+cc+" "+String.format(Locale.US,"%,.2f",value),14,ACCENT,false);}else missing++;
+   if(v.has("estimatedUnrealizedPL"))label(c,"Estimated P/L: "+cc+" "+String.format(Locale.US,"%,.2f",v.optDouble("estimatedUnrealizedPL")),13,FG,false);
+   if(!v.optBoolean("currencyMatches"))label(c,"Quote currency differs from or is unknown in your records; no cost comparison.",12,MUTED,false);
+   if(quoteErrors.containsKey(s))label(c,"Refresh failed; retained previous quote.",12,MUTED,false);
+  }
+  for(var e:sums.entrySet())label(c,(missing>0?"Partial securities value: ":"Estimated securities value: ")+e.getKey()+" "+String.format(Locale.US,"%,.2f",e.getValue()),19,ACCENT,true);
+  if(oldest!=Long.MAX_VALUE)label(c,"Oldest quote: "+quoteDate(oldest)+" • excludes cash",12,MUTED,false);
+  if(!quoteErrors.isEmpty())label(c,quoteErrors.size()+" quote request(s) failed. Retry later; no invented prices.",12,MUTED,false);
+  if(positions.length()==0)label(c,"Import holdings or trade history first.",14,MUTED,false);
+  button(c,"Disable market prices",()->{getPreferences(0).edit().putBoolean("marketEnabled",false).remove("quotes").apply();quotes=new JSONObject();screen("Portfolio");});
+ }
+
  void imports(){
   LinearLayout c=card(root);label(c,"Screenshots",21,FG,true);label(c,"Share directly from Android or select multiple Blink screenshots. Offline OCR supports Latin text; use ChatGPT for Hebrew and layout interpretation.",14,MUTED,false);
   button(c,"Select screenshots",()->pick("image/*",PICK_IMAGE,true));if(!images.isEmpty()){label(c,images.size()+" screenshot(s) selected",14,ACCENT,true);button(c,"Read text on device",()->ocr(0,new StringBuilder()));button(c,"Share screenshots to ChatGPT",()->shareImages());}
@@ -78,7 +148,7 @@ public class MainActivity extends Activity {
   button(c,"Import JSON backup",()->pick("application/json",PICK_DOC,false));
   button(root,"Clear all local portfolio data",()->new AlertDialog.Builder(this).setTitle("Delete local data?").setMessage("This removes confirmed holdings and transactions from this device.").setNegativeButton("Cancel",null).setPositiveButton("Delete",(d,w)->{data=new JSONObject();save();screen("Portfolio");}).show());
  }
- String report(){return "Analyze my confirmed Blink portfolio snapshot below. Values may be stale, currencies must not be combined without FX, and transactions may be incomplete. Do not infer missing holdings or cash. Blink CSV cash credits are not necessarily deposits or dividends; averagePrice is a historical transaction price, and cashBalance is the balance on the transaction row. Numeric strings represent exact imported decimals. UNKNOWN currency must not be combined with USD or ILS. Ask about unclear data.\n\n"+data.toString();}
+ String report(){JSONObject export;try{export=new JSONObject(data.toString());if(marketEnabled())export.put("marketEstimates",marketValuations());}catch(Exception e){export=data;}return "Analyze my confirmed Blink portfolio and separately labeled market estimates. Check quote timestamps and currency; regular-session prices may be delayed or cached. Net imported trades are not necessarily complete holdings. Do not infer missing cash, cost basis, or dividends from credits. Do not combine currencies without FX. Numeric strings represent imported decimals.\n\n"+export.toString();}
  void copy(String s){((android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("Blink GPT",s));toast("Copied. Paste into ChatGPT.");}
  void shareText(String s){startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,s),"Share to ChatGPT"));}
  void shareImages(){if(images.isEmpty())return;copy(PROMPT);Intent i=new Intent(images.size()==1?Intent.ACTION_SEND:Intent.ACTION_SEND_MULTIPLE).setType("image/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION).putExtra(Intent.EXTRA_TEXT,PROMPT);if(images.size()==1)i.putExtra(Intent.EXTRA_STREAM,images.get(0));else i.putParcelableArrayListExtra(Intent.EXTRA_STREAM,images);ClipData clip=ClipData.newRawUri("Screenshot",images.get(0));for(int n=1;n<images.size();n++)clip.addItem(new ClipData.Item(images.get(n)));i.setClipData(clip);startActivity(Intent.createChooser(i,"Share screenshots to ChatGPT"));}

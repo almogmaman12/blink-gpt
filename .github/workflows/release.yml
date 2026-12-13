@@ -1,0 +1,58 @@
+name: Signed APK release
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Require a version tag
+        run: |
+          if [[ "$GITHUB_REF_TYPE" != tag ]]; then echo "Run this workflow from a version tag"; exit 1; fi
+          VERSION="$(sed -n "s/^[[:space:]]*versionName '\\([^']*\\)'/\\1/p" app/build.gradle)"
+          if [[ "$GITHUB_REF_NAME" != "v$VERSION" ]]; then echo "Tag must match app version"; exit 1; fi
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install SDK
+        run: |
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then SDKMANAGER="$(command -v sdkmanager)"; fi
+          "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - run: gradle --no-daemon :app:testDebugUnitTest :app:assembleRelease
+      - name: Sign with the persistent private release key
+        env:
+          KEYSTORE_B64: ${{ secrets.BLINK_RELEASE_KEYSTORE_B64 }}
+          KEYSTORE_PASS: ${{ secrets.BLINK_RELEASE_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.BLINK_RELEASE_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.BLINK_RELEASE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$KEYSTORE_B64" || -z "$KEYSTORE_PASS" || -z "$KEY_ALIAS" || -z "$KEY_PASS" ]]; then
+            echo "Persistent release signing secrets are required; refusing to publish an incompatible APK."
+            exit 1
+          fi
+          umask 077
+          KEYSTORE="$(mktemp)"
+          trap 'rm -f "$KEYSTORE"' EXIT
+          printf '%s' "$KEYSTORE_B64" | base64 -d > "$KEYSTORE"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign --ks "$KEYSTORE" --ks-key-alias "$KEY_ALIAS" --ks-pass env:KEYSTORE_PASS --key-pass env:KEY_PASS --out Blink-GPT.apk app/build/outputs/apk/release/app-release-unsigned.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose Blink-GPT.apk
+      - name: Publish signed release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" Blink-GPT.apk
+          else
+            gh release create "$GITHUB_REF_NAME" Blink-GPT.apk --verify-tag --generate-notes --title "Blink GPT $GITHUB_REF_NAME"
+          fi

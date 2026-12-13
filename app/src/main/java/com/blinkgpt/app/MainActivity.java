@@ -45,7 +45,7 @@ public class MainActivity extends Activity {
   label(outer,"Blink GPT",30,FG,true);label(outer,"PRIVATE  •  READ-ONLY  •  LOCAL",12,ACCENT,true);
   LinearLayout nav=new LinearLayout(this);for(String n:new String[]{"Portfolio","Import","Export"}){TextView t=text(n,15,n.equals(name)?ACCENT:MUTED,true);t.setGravity(Gravity.CENTER);t.setPadding(0,dp(15),0,dp(15));nav.addView(t,new LinearLayout.LayoutParams(0,-2,1));t.setOnClickListener(v->screen(n));}outer.addView(nav);
   ScrollView scroll=new ScrollView(this);outer.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));root=column();scroll.addView(root);
-  if(name.equals("Portfolio")){portfolio();requestQuotes(false);}else if(name.equals("Import"))imports();else exports();
+  if(name.equals("Portfolio")){requestQuotes(false);portfolio();}else if(name.equals("Import"))imports();else exports();
  }
  String val(JSONObject o,String k){return o.isNull(k)?"":o.optString(k,"");}
  String show(JSONObject o,String k){String s=val(o,k);return s.isEmpty()?"—":s;}
@@ -103,7 +103,7 @@ public class MainActivity extends Activity {
  JSONArray marketValuations(){
   JSONArray rows=marketPositions(),out=new JSONArray();
   for(int i=0;i<rows.length();i++){JSONObject row=rows.optJSONObject(i);if(row==null)continue;String s=Market.symbol(val(row,"symbol"));JSONObject q=quotes.optJSONObject(s);if(q==null)continue;
-   try{JSONObject v=new JSONObject(q.toString());v.put("quantity",row.opt("quantity"));v.put("positionBasis",arr("holdings").length()>0?"confirmed snapshot":"net imported trades; incomplete history possible");
+   try{JSONObject v=new JSONObject(q.toString());v.put("positionIndex",i);v.put("quantity",row.opt("quantity"));v.put("positionBasis",arr("holdings").length()>0?"confirmed snapshot":"net imported trades; incomplete history possible");
     double qty=row.optDouble("quantity",Double.NaN),price=q.getDouble("price"),cost=row.optDouble("cost",Double.NaN);boolean same=val(row,"currency").equals(q.getString("currency"));
     if(Double.isFinite(qty)&&qty>0&&Double.isFinite(qty*price)){v.put("estimatedValue",qty*price);if(same&&arr("holdings").length()>0&&Double.isFinite(cost)&&cost>=0)v.put("estimatedUnrealizedPL",qty*price-cost);}
     v.put("holdingCurrency",val(row,"currency"));v.put("currencyMatches",same);out.put(v);
@@ -116,9 +116,9 @@ public class MainActivity extends Activity {
   label(c,"Yahoo Finance • unofficial • regular session • delay not guaranteed",12,MUTED,false);
   button(c,quoteBusy?"Refreshing…":"Refresh prices",()->{requestQuotes(true);screen("Portfolio");});
   boolean provisional=arr("holdings").length()==0;label(c,provisional?"Estimated from net imported trades; verify complete history and corporate actions.":"Estimated using confirmed snapshot share quantities.",13,MUTED,false);
-  JSONArray positions=marketPositions(),values=marketValuations();Map<String,JSONObject> bySymbol=new HashMap<>();for(int i=0;i<values.length();i++){JSONObject v=values.optJSONObject(i);if(v!=null)bySymbol.put(val(v,"symbol"),v);}
+  JSONArray positions=marketPositions(),values=marketValuations();Map<Integer,JSONObject> byIndex=new HashMap<>();for(int i=0;i<values.length();i++){JSONObject v=values.optJSONObject(i);if(v!=null)byIndex.put(v.optInt("positionIndex"),v);}
   TreeMap<String,Double> sums=new TreeMap<>();int missing=0;long oldest=Long.MAX_VALUE;
-  for(int i=0;i<positions.length();i++){JSONObject p=positions.optJSONObject(i);if(p==null)continue;String s=Market.symbol(val(p,"symbol"));JSONObject v=bySymbol.get(s);if(v==null){missing++;label(c,show(p,"symbol")+": quote unavailable",14,MUTED,false);continue;}
+  for(int i=0;i<positions.length();i++){JSONObject p=positions.optJSONObject(i);if(p==null)continue;String s=Market.symbol(val(p,"symbol"));JSONObject v=byIndex.get(i);if(v==null){missing++;label(c,show(p,"symbol")+": quote unavailable",14,MUTED,false);continue;}
    String cc=v.optString("currency");double price=v.optDouble("price"),value=v.optDouble("estimatedValue",Double.NaN);oldest=Math.min(oldest,v.optLong("quoteTime"));
    label(c,s+"  "+cc+" "+String.format(Locale.US,"%,.2f",price),17,FG,true);
    label(c,"Quote: "+quoteDate(v.optLong("quoteTime"))+(Market.fresh(v,System.currentTimeMillis())?"":" • cached"),12,MUTED,false);

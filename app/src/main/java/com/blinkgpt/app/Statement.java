@@ -50,4 +50,48 @@ final class Statement {
   }
   if(result.isEmpty())throw new IOException("No supported worksheet");return result;
  }
+
+ static final String[] BLINK_HEADER={"Date","Transaction Type","Symbol","Quantity","Average Price","Amount","Fee","Cash Balance"};
+ static boolean isBlink(List<List<String>> rows){
+  if(rows.isEmpty()||rows.get(0).size()!=BLINK_HEADER.length)return false;
+  for(int i=0;i<BLINK_HEADER.length;i++)if(!rows.get(0).get(i).trim().equalsIgnoreCase(BLINK_HEADER[i]))return false;
+  return true;
+ }
+ static String blinkType(String raw){
+  switch(raw.trim()){
+   case "הפקדה": return "deposit";
+   case "קנייה": case "קניה": return "buy";
+   case "מכירה": return "sell";
+   case "זיכוי כספי": return "credit";
+   case "משיכה": return "withdrawal";
+   case "דיבידנד": return "dividend";
+   case "עמלה": return "fee";
+   case "מס": case "ניכוי מס": return "tax";
+   default: return "other";
+  }
+ }
+ static List<Map<String,Object>> blinkRows(List<List<String>> rows,String currency){
+  if(!isBlink(rows))throw new IllegalArgumentException("Not a Blink CSV");
+  if(!Arrays.asList("USD","ILS","UNKNOWN").contains(currency))throw new IllegalArgumentException("Select currency");
+  if(rows.size()>50001)throw new IllegalArgumentException("Too many rows");
+  List<Map<String,Object>> result=new ArrayList<>();Map<String,Integer> seen=new HashMap<>();
+  String[] keys={"date","rawType","symbol","quantity","averagePrice","amount","fee","cashBalance"};
+  for(int r=1;r<rows.size();r++){
+   List<String> row=rows.get(r);if(row.stream().allMatch(s->s.trim().isEmpty()))continue;
+   if(row.size()!=8)throw new IllegalArgumentException("Unexpected columns on row "+(r+1));
+   Map<String,Object> o=new LinkedHashMap<>();StringBuilder canonical=new StringBuilder();
+   for(int i=0;i<8;i++){String s=row.get(i).trim();if(i==0){java.time.LocalDate.parse(s);}
+    if(i>=3&&!s.isEmpty()){java.math.BigDecimal n=new java.math.BigDecimal(s);if(!Double.isFinite(n.doubleValue()))throw new IllegalArgumentException("Invalid number");o.put(keys[i],n.toPlainString());s=n.stripTrailingZeros().toPlainString();}
+    else if(!s.isEmpty())o.put(keys[i],s);
+    canonical.append(s.length()).append(':').append(s).append('|');
+   }
+   if(!o.containsKey("amount")||!o.containsKey("rawType"))throw new IllegalArgumentException("Missing amount or type at row "+(r+1));
+   String type=blinkType((String)o.get("rawType"));o.put("type",type);o.put("currency",currency);o.put("source","blink_csv");
+   if((type.equals("buy")||type.equals("sell"))&&(!o.containsKey("symbol")||!o.containsKey("quantity")))throw new IllegalArgumentException("Missing trade data on row "+(r+1));
+   String rowKey=canonical.toString();int occurrence=seen.getOrDefault(rowKey,0)+1;seen.put(rowKey,occurrence);
+   o.put("reference","blink:"+UUID.nameUUIDFromBytes((rowKey+"#"+occurrence).getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+   result.add(o);
+  }
+  return result;
+ }
 }

@@ -25,3 +25,6 @@ The signed release workflow runs on version tags. A repository owner must config
 
 ## 0.7
 Material 3 theme and buttons, more Hebrew dialog controls, optional Finnhub company profile/metrics/headlines (token and provider entitlement required), verified split adjustment ledger for derived positions, and in-app APK download with package/version/signer verification and Android installer confirmation. Signed releases require private owner-controlled signing credentials. The app does not bypass Android update signature checks. Translations are still partial, fund data depends on providers, and split adjustments require broker verification. Device tests are required before production use.
+
+### Verification
+An Android emulator workflow launches the application, exercises all six sections, saves and reloads synthetic holdings, and switches the primary interface to Hebrew. It does not use personal account data. Device OCR, provider network availability, notifications under real battery restrictions, and a signed in-place upgrade still require separate end-to-end tests.

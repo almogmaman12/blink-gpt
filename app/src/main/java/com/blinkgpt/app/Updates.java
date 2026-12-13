@@ -22,7 +22,7 @@ final class Updates{
  }
  static File download(android.content.Context c,String link)throws Exception{
   File dir=new File(c.getCacheDir(),"updates");if(!dir.isDirectory()&&!dir.mkdirs())throw new IOException();
-  File temp=new File(dir,"update.tmp"),apk=new File(dir,"Blink-GPT.apk");URL url=new URL(link);
+  File temp=new File(dir,"update-download.apk"),apk=new File(dir,"Blink-GPT.apk");URL url=new URL(link);
   try{for(int i=0;i<5;i++){String host=url.getHost();if(!"https".equals(url.getProtocol())||!(host.equals("github.com")||host.equals("release-assets.githubusercontent.com")||host.equals("objects.githubusercontent.com")))throw new IOException("Unexpected download host");
    HttpURLConnection conn=(HttpURLConnection)url.openConnection();conn.setInstanceFollowRedirects(false);conn.setConnectTimeout(10000);conn.setReadTimeout(30000);
    try{int status=conn.getResponseCode();if(status>=300&&status<400){String redirect=conn.getHeaderField("Location");if(redirect==null)throw new IOException();url=new URL(url,redirect);continue;}if(status!=200)throw new IOException("Download HTTP "+status);

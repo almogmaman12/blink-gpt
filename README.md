@@ -28,3 +28,6 @@ Material 3 theme and buttons, more Hebrew dialog controls, optional Finnhub comp
 
 ### Verification
 An Android emulator workflow launches the application, exercises all six sections, saves and reloads synthetic holdings, and switches the primary interface to Hebrew. It does not use personal account data. Device OCR, provider network availability, notifications under real battery restrictions, and a signed in-place upgrade still require separate end-to-end tests.
+
+## 0.8 ChatGPT workspace
+Dedicated AI tab, editable investment profile, task templates, reviewable versioned JSON packets, optional transactions/history/previous analyses/journal, share sheet file or clipboard export, saved request identifiers, strict analysis-only JSON import and journal. Incoming analyses never mutate brokerage records. No ChatGPT credentials or direct conversation access. External app file-share support depends on the Android ChatGPT version; copy/paste or manually attach the JSON as needed. Workspace included in encrypted backup.

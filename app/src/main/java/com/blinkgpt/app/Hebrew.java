@@ -189,6 +189,16 @@ final class Hebrew {
   words.put("Check complete, ordered rows and start/end requirements.","בדקו את סדר השורות, שלמות הנתונים ודרישות ההתחלה והסיום.");
   words.put("Verify each field. Missing data stays unknown. Dates from Excel may be raw serial numbers; correct them in review.","בדקו כל שדה. מידע חסר נשאר לא ידוע. ייתכן שתאריכי Excel מוצגים כמספרים ויש לתקנם.");
   words.put("No data is saved automatically.","לא נשמרים נתונים אוטומטית.");
+  words.put("AI","צ׳אט");
+  words.put("ChatGPT investment workspace","מרכז השקעות ChatGPT");
+  words.put("Edit investment profile","עריכת פרופיל השקעה");
+  words.put("Full portfolio review","ניתוח תיק מלא");
+  words.put("Monthly investment review","סקירת השקעות חודשית");
+  words.put("Paste ChatGPT analysis","הדבקת ניתוח ChatGPT");
+  words.put("Saved analyses and decisions","ניתוחים והחלטות שמורים");
+  words.put("Investment journal","יומן השקעות");
+  words.put("Custom question for ChatGPT","שאלה מותאמת לצ׳אט");
+  words.put("Open ChatGPT workspace","פתיחת מרכז ChatGPT");
  }
  static String text(String s){return words.getOrDefault(s,s);}
 }

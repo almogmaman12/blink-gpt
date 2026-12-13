@@ -40,5 +40,20 @@ final class Market {
   if(ts!=null&&cl!=null)for(int i=0;i<Math.min(ts.length(),cl.length());i++){double v=cl.optDouble(i,Double.NaN);long t=ts.optLong(i,0);if(Double.isFinite(v)&&v>0&&t>0)h.put(new JSONObject().put("date",java.time.Instant.ofEpochSecond(t).atZone(java.time.ZoneId.of("America/New_York")).toLocalDate().toString()).put("value",v));}
   return quote.put("history",h);
  }
+
+ static JSONObject parseFinnhub(String raw,String s,long now)throws Exception{
+  JSONObject o=new JSONObject(raw);double price=o.getDouble("c");long time=o.getLong("t");
+  if(!Double.isFinite(price)||price<=0||time<=0||time>now/1000+300)throw new IOException("Invalid Finnhub quote");
+  JSONObject q=new JSONObject().put("symbol",s).put("price",price).put("currency","USD").put("quoteTime",time).put("fetchedAt",now).put("source","Finnhub US quote").put("session","provider quote").put("delay","Not guaranteed real-time");
+  double pc=o.optDouble("pc",Double.NaN);if(Double.isFinite(pc)&&pc>0)q.put("previousClose",pc);return q;
+ }
+ static JSONObject fetchWithFallback(String ticker,String token)throws Exception{
+  try{return fetch(ticker);}catch(Exception first){
+   String s=symbol(ticker);if(token==null||token.isEmpty()||!s.matches("[A-Z]{1,5}"))throw first;
+   HttpURLConnection c=(HttpURLConnection)new URL("https://finnhub.io/api/v1/quote?symbol="+s).openConnection();c.setInstanceFollowRedirects(false);c.setConnectTimeout(6000);c.setReadTimeout(6000);c.setRequestProperty("X-Finnhub-Token",token);
+   try{if(c.getResponseCode()!=200)throw new IOException("Fallback unavailable");try(InputStream in=c.getInputStream()){return parseFinnhub(new String(Statement.read(in,1024*1024),StandardCharsets.UTF_8),s,System.currentTimeMillis());}}finally{c.disconnect();}
+  }
+ }
+
  static boolean fresh(JSONObject q,long now){long fetched=q.optLong("fetchedAt",0);return fetched>0&&fetched<=now&&now-fetched<300000;}
 }

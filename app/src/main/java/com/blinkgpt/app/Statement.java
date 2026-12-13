@@ -26,12 +26,14 @@ final class Statement {
   if(cell.length()>0||!row.isEmpty()){row.add(cell.toString());rows.add(row);}return rows;
  }
  static Document xml(byte[] data)throws Exception{
+  // Reject DTDs and non-UTF-8 XML before parsing, including on Android's limited JAXP implementation.
+  String source=new String(data,java.nio.charset.StandardCharsets.UTF_8);
+  if(source.indexOf(0)>=0||source.indexOf('\uFFFD')>=0||source.contains("<!DOCTYPE")||source.contains("<!ENTITY"))throw new IOException("Unsupported XML encoding or declaration");
   DocumentBuilderFactory f=DocumentBuilderFactory.newInstance();
-  f.setFeature("http://apache.org/xml/features/disallow-doctype-decl",true);
-  f.setFeature("http://xml.org/sax/features/external-general-entities",false);
-  f.setFeature("http://xml.org/sax/features/external-parameter-entities",false);
   f.setExpandEntityReferences(false);
-  return f.newDocumentBuilder().parse(new ByteArrayInputStream(data));
+  DocumentBuilder b=f.newDocumentBuilder();
+  b.setEntityResolver((publicId,systemId)->{throw new org.xml.sax.SAXException("External entity blocked");});
+  return b.parse(new org.xml.sax.InputSource(new StringReader(source)));
  }
  static String tag(Element e,String name){NodeList n=e.getElementsByTagName(name);return n.getLength()==0?"":n.item(0).getTextContent();}
  static String texts(Element e){NodeList n=e.getElementsByTagName("t");StringBuilder s=new StringBuilder();for(int i=0;i<n.getLength();i++)s.append(n.item(i).getTextContent());return s.toString();}

@@ -92,7 +92,7 @@ public class MainActivity extends Activity {
  void chooseSheet(Map<String,List<List<String>>> sheets){if(sheets.size()==1&&sheets.containsKey("CSV")&&Statement.isBlink(sheets.get("CSV"))){blinkImport(sheets.get("CSV"));return;}String[] keys=sheets.keySet().toArray(new String[0]);new AlertDialog.Builder(this).setTitle("Select worksheet").setItems(keys,(d,w)->chooseHeader(sheets.get(keys[w]))).setNegativeButton("Cancel",null).show();}
 
  void blinkImport(List<List<String>> rows){
-  new AlertDialog.Builder(this).setTitle("Blink CSV detected").setMessage("Recognized all eight Blink report columns. The CSV does not identify its currency. Confirm the report currency; transactions do not provide live portfolio values.").setItems(new String[]{"USD — US dollars","ILS — Israeli shekels","Unknown — keep unclassified"},(d,w)->{
+  new AlertDialog.Builder(this).setTitle("Blink CSV detected\nConfirm report currency (not specified in CSV)").setItems(new String[]{"USD — US dollars","ILS — Israeli shekels","Unknown — keep unclassified"},(d,w)->{
    try{
     String cc=new String[]{"USD","ILS","UNKNOWN"}[w];List<Map<String,Object>> parsed=Statement.blinkRows(rows,cc);
     JSONArray list=new JSONArray();StringBuilder preview=new StringBuilder();Map<String,java.math.BigDecimal> quantities=new TreeMap<>();

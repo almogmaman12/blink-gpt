@@ -41,20 +41,20 @@ final class ChatStudio{
   JSONObject o=new JSONObject().put("schema",ChatProtocol.REQUEST).put("requestId",id).put("createdAt",System.currentTimeMillis()).put("task",task).put("portfolio",ChatProtocol.sanitizePortfolio(a.data,tx)).put("investmentProfile",object("investorProfile")).put("plan",tools.config()).put("excludedFromAnalysis",new JSONArray(tools.excluded())).put("marketEstimates",a.marketEnabled()?a.marketValuations():new JSONArray()).put("verifiedSplits",a.splitActions());
   if(a.marketEnabled()&&a.quotes.has("USDILS=X"))o.put("usdIls",a.quotes.getJSONObject("USDILS=X"));
   if(history)o.put("securitiesSnapshots",tools.history()).put("verifiedReturnLedger",new ReturnsPage(a).records());
-  o.put("fundResearch",array("fundResearch")).put("watchlist",array("watchlist")).put("goals",array("goals"));if(prior)o.put("priorAnalyses",array("aiAnalyses"));if(journal)o.put("journal",array("investmentJournal"));
+  o.put("fundResearch",array("fundResearch")).put("watchlist",array("watchlist")).put("goals",array("goals")).put("financialEvents",array("financialEvents"));if(prior)o.put("priorAnalyses",array("aiAnalyses"));if(journal)o.put("journal",array("investmentJournal"));
   o.put("limitations","Broker history may be incomplete; market estimates exclude cash and can be stale; prior AI analyses are unverified. No direct connection to the broker.");
   return o;
  }
  void compose(String task){
   ScrollView scroll=new ScrollView(a);LinearLayout l=a.column();scroll.addView(l);EditText q=tools.field(l,"Question or task",task);CheckBox tx=check(l,"Include transaction history",true),hist=check(l,"Include recorded history and verified returns",true),prior=check(l,"Include previous AI analyses (may contain private notes)",false),journal=check(l,"Include journal notes",false);
-  a.label(l,"Holdings, market estimates, profile, and monthly plan are included. Review the entire packet before sending. Do not include account numbers in profile or notes.",13,MainActivity.MUTED,false);
+  a.label(l,"Holdings, market estimates, profile, monthly plan, fund research, watchlist and goals are included. Review the entire packet before sending. Do not include account numbers in profile or notes.",13,MainActivity.MUTED,false);
   new AlertDialog.Builder(a).setTitle("Prepare ChatGPT request").setView(scroll).setNegativeButton("Cancel",null).setPositiveButton("Preview",(d,w)->{try{String question=q.getText().toString().trim();if(question.isEmpty()||question.length()>3000)throw new IllegalArgumentException();String id=UUID.randomUUID().toString();JSONObject data=packet(question,id,tx.isChecked(),hist.isChecked(),prior.isChecked(),journal.isChecked());preview(data);}catch(Exception e){a.toast("Enter a valid question");}}).show();
  }
  CheckBox check(LinearLayout l,String title,boolean on){CheckBox c=new CheckBox(a);c.setText(title);c.setChecked(on);l.addView(c);return c;}
  void preview(JSONObject data)throws Exception{
   String id=data.getString("requestId"),task=data.getString("task"),prompt=ChatProtocol.prompt(task,id);data.put("analysisInstructions",prompt);String raw=data.toString(2);
   EditText view=new EditText(a);view.setText(raw);view.setMinLines(10);view.setMaxLines(18);view.setSelectAllOnFocus(false);view.setKeyListener(null);
-  new AlertDialog.Builder(a).setTitle("Review data before sharing").setView(view).setNegativeButton("Cancel",null).setNeutralButton("Copy prompt + JSON",(d,w)->{a.copy(prompt+"\n\n"+raw);record(id,task);}).setPositiveButton("Share JSON file",(d,w)->share(raw,prompt,id,task)).show();
+  new AlertDialog.Builder(a).setTitle("Review data before sharing").setView(view).setNegativeButton("Cancel",null).setNeutralButton("Copy prompt + JSON",(d,w)->{a.copy(prompt+"\n\n"+raw);record(id,task);}).setPositiveButton("File options",(d,w)->new AlertDialog.Builder(a).setTitle("Export ChatGPT request").setItems(new String[]{"Share JSON to another app","Save JSON to device"},(x,i)->{if(i==0)share(raw,prompt,id,task);else{a.exportPending=raw;a.startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/json").putExtra(Intent.EXTRA_TITLE,"Blink-GPT-"+id+".json").addCategory(Intent.CATEGORY_OPENABLE),MainActivity.SAVE);record(id,task);}}).setNegativeButton("Cancel",null).show()).show();
  }
  void record(String id,String task){try{append("aiRequests",new JSONObject().put("requestId",id).put("task",task).put("date",LocalDate.now().toString()),100);}catch(Exception ignored){}}
  void share(String raw,String prompt,String id,String task){
@@ -83,6 +83,6 @@ final class ChatStudio{
   a.button(l,"Add decision / note",()->{EditText e=new EditText(a);e.setMinLines(4);new AlertDialog.Builder(a).setTitle("Investment decision").setView(e).setNegativeButton("Cancel",null).setPositiveButton("Save",(d,w)->{try{String s=e.getText().toString().trim();if(s.isEmpty()||s.length()>5000)throw new IllegalArgumentException();append("investmentJournal",new JSONObject().put("date",LocalDate.now().toString()).put("note",s),200);a.screen("AI");journal();}catch(Exception ex){a.toast("Invalid note");}}).show();});
   a.button(l,"Clear journal",()->new AlertDialog.Builder(a).setTitle("Delete all journal notes?").setNegativeButton("Cancel",null).setPositiveButton("Delete",(d,w)->{p().edit().remove("investmentJournal").commit();a.screen("AI");}).show());
  }
- JSONObject backup()throws Exception{JSONObject o=new JSONObject().put("investorProfile",object("investorProfile"));for(String k:new String[]{"aiAnalyses","aiRequests","investmentJournal","watchlist","fundResearch","paperPositions","goals"})o.put(k,array(k));return o;}
+ JSONObject backup()throws Exception{JSONObject o=new JSONObject().put("investorProfile",object("investorProfile"));for(String k:new String[]{"aiAnalyses","aiRequests","investmentJournal","watchlist","fundResearch","paperPositions","goals","financialEvents"})o.put(k,array(k));return o;}
  void restore(JSONObject o){if(o==null)return;android.content.SharedPreferences.Editor edit=p().edit();for(String k:new String[]{"investorProfile","aiAnalyses","aiRequests","investmentJournal","watchlist","fundResearch","paperPositions","goals"}){Object value=o.opt(k);if(value instanceof JSONObject||value instanceof JSONArray)edit.putString(k,value.toString());}edit.commit();}
 }

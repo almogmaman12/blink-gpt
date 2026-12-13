@@ -41,7 +41,7 @@ final class ChatStudio{
   JSONObject o=new JSONObject().put("schema",ChatProtocol.REQUEST).put("requestId",id).put("createdAt",System.currentTimeMillis()).put("task",task).put("portfolio",ChatProtocol.sanitizePortfolio(a.data,tx)).put("investmentProfile",object("investorProfile")).put("plan",tools.config()).put("excludedFromAnalysis",new JSONArray(tools.excluded())).put("marketEstimates",a.marketEnabled()?a.marketValuations():new JSONArray()).put("verifiedSplits",a.splitActions());
   if(a.marketEnabled()&&a.quotes.has("USDILS=X"))o.put("usdIls",a.quotes.getJSONObject("USDILS=X"));
   if(history)o.put("securitiesSnapshots",tools.history()).put("verifiedReturnLedger",new ReturnsPage(a).records());
-  if(prior)o.put("priorAnalyses",array("aiAnalyses"));if(journal)o.put("journal",array("investmentJournal"));
+  o.put("fundResearch",array("fundResearch")).put("watchlist",array("watchlist")).put("goals",array("goals"));if(prior)o.put("priorAnalyses",array("aiAnalyses"));if(journal)o.put("journal",array("investmentJournal"));
   o.put("limitations","Broker history may be incomplete; market estimates exclude cash and can be stale; prior AI analyses are unverified. No direct connection to the broker.");
   return o;
  }

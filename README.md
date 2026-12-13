@@ -31,3 +31,6 @@ An Android emulator workflow launches the application, exercises all six section
 
 ## 0.8 ChatGPT workspace
 Dedicated AI tab, editable investment profile, task templates, reviewable versioned JSON packets, optional transactions/history/previous analyses/journal, share sheet file or clipboard export, saved request identifiers, strict analysis-only JSON import and journal. Incoming analyses never mutate brokerage records. No ChatGPT credentials or direct conversation access. External app file-share support depends on the Android ChatGPT version; copy/paste or manually attach the JSON as needed. Workspace included in encrypted backup.
+
+### Advanced toolkit
+Transparent ticker-level concentration and data quality, source-dated manually verified ETF look-through / overlap and covered fee estimates, watchlist, independent paper positions, savings goals, Monte Carlo illustration, common-date three-month price-return comparison, annual imported tax/dividend/fee summaries and diagnostics. These are not official tax calculations, complete ETF coverage, executable trades, or full historical strategy backtests. Fund research, goals and watchlist can be included in the AI context.

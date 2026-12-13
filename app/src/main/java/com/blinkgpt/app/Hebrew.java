@@ -199,6 +199,14 @@ final class Hebrew {
   words.put("Investment journal","יומן השקעות");
   words.put("Custom question for ChatGPT","שאלה מותאמת לצ׳אט");
   words.put("Open ChatGPT workspace","פתיחת מרכז ChatGPT");
+  words.put("Tools","כלים");
+  words.put("Portfolio health and quality","בריאות ואיכות התיק");
+  words.put("ETF look-through and overlap","הרכב קרנות וחפיפה");
+  words.put("Watchlist","רשימת מעקב");
+  words.put("Paper portfolio / purchase simulation","תיק מדומה וסימולציית רכישה");
+  words.put("Savings goals","יעדי חיסכון");
+  words.put("Monte Carlo illustration","סימולציית מונטה קרלו");
+  words.put("Diagnostics","אבחון עצמי");
  }
  static String text(String s){return words.getOrDefault(s,s);}
 }

@@ -44,9 +44,9 @@ public class MainActivity extends Activity {
  void screen(String name){
   tab=name;LinearLayout outer=column();outer.setBackgroundColor(BG);outer.setLayoutDirection(getPreferences(0).getBoolean("hebrewUi",false)?View.LAYOUT_DIRECTION_RTL:View.LAYOUT_DIRECTION_LTR);outer.setPadding(dp(16),dp(12),dp(16),dp(8));setContentView(outer);
   label(outer,"Blink GPT",30,FG,true);label(outer,"PRIVATE  •  READ-ONLY  •  LOCAL",12,ACCENT,true);
-  LinearLayout nav=new LinearLayout(this);for(String n:new String[]{"Portfolio","AI","Import","Export","Plan","Research","Settings"}){TextView t=text(n,13,n.equals(name)?ACCENT:MUTED,true);t.setGravity(Gravity.CENTER);t.setPadding(0,dp(15),0,dp(15));nav.addView(t,new LinearLayout.LayoutParams(dp(76),-2));t.setOnClickListener(v->screen(n));}HorizontalScrollView navScroll=new HorizontalScrollView(this);navScroll.setHorizontalScrollBarEnabled(false);navScroll.setFillViewport(true);navScroll.addView(nav);outer.addView(navScroll);
+  LinearLayout nav=new LinearLayout(this);for(String n:new String[]{"Portfolio","AI","Tools","Import","Export","Plan","Research","Settings"}){TextView t=text(n,13,n.equals(name)?ACCENT:MUTED,true);t.setGravity(Gravity.CENTER);t.setPadding(0,dp(15),0,dp(15));nav.addView(t,new LinearLayout.LayoutParams(dp(76),-2));t.setOnClickListener(v->screen(n));}HorizontalScrollView navScroll=new HorizontalScrollView(this);navScroll.setHorizontalScrollBarEnabled(false);navScroll.setFillViewport(true);navScroll.addView(nav);outer.addView(navScroll);
   ScrollView scroll=new ScrollView(this);outer.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));root=column();scroll.addView(root);
-  if(name.equals("Portfolio")){requestQuotes(false);portfolio();new ToolsPage(this).dashboard();}else if(name.equals("AI"))new ChatStudio(this).screen();else if(name.equals("Import"))imports();else if(name.equals("Export")){exports();new ToolsPage(this).ai();}else if(name.equals("Plan"))new ToolsPage(this).plan();else if(name.equals("Research"))new ToolsPage(this).research();else new ToolsPage(this).settings();
+  if(name.equals("Portfolio")){requestQuotes(false);portfolio();new ToolsPage(this).dashboard();}else if(name.equals("AI"))new ChatStudio(this).screen();else if(name.equals("Tools"))new AdvancedPage(this).screen();else if(name.equals("Import"))imports();else if(name.equals("Export")){exports();new ToolsPage(this).ai();}else if(name.equals("Plan"))new ToolsPage(this).plan();else if(name.equals("Research"))new ToolsPage(this).research();else new ToolsPage(this).settings();
  }
  String val(JSONObject o,String k){return o.isNull(k)?"":o.optString(k,"");}
  String show(JSONObject o,String k){String s=val(o,k);return s.isEmpty()?"—":s;}
@@ -78,6 +78,7 @@ public class MainActivity extends Activity {
   Set<String> out=new TreeSet<>();
   for(String section:new String[]{"holdings","transactions"}){JSONArray rows=arr(section);for(int i=0;i<rows.length();i++){JSONObject row=rows.optJSONObject(i);if(row==null)continue;if(section.equals("transactions")&&!Arrays.asList("buy","sell").contains(val(row,"type")))continue;String s=Market.symbol(val(row,"symbol"));if(!s.isEmpty())out.add(s);}}
   JSONArray alerts=new ToolsPage(this).alerts();for(int i=0;i<alerts.length();i++){JSONObject r=alerts.optJSONObject(i);if(r!=null&&!r.optBoolean("triggered")){String s=Market.symbol(r.optString("symbol"));if(!s.isEmpty())out.add(s);}}
+  out.addAll(new AdvancedPage(this).watchSymbols());JSONArray paper=new ChatStudio(this).array("paperPositions");for(int i=0;i<paper.length();i++){JSONObject row=paper.optJSONObject(i);if(row!=null){String s=Market.symbol(row.optString("symbol"));if(!s.isEmpty())out.add(s);}}
   return out;
  }
  void requestQuotes(boolean force){
@@ -89,7 +90,7 @@ public class MainActivity extends Activity {
   if(todo.size()>25)todo=new ArrayList<>(todo.subList(0,25));
   final List<String> batch=todo;quoteBusy=true;lastAttempt=now;quoteErrors.clear();
   marketIo.execute(()->{Map<String,JSONObject> fetched=new TreeMap<>();Map<String,String> errors=new TreeMap<>();for(String s:batch){try{fetched.put(s,Market.fetchWithFallback(s,getPreferences(0).getString("finnhubToken","")));}catch(Exception e){errors.put(s,e.getMessage()==null?"Unavailable":e.getMessage());}}try{fetched.put("USDILS=X",Market.fetchFx());}catch(Exception e){errors.put("USDILS=X","Exchange rate unavailable");}
-   runOnUiThread(()->{if(isFinishing()||isDestroyed())return;quoteBusy=false;if(!marketEnabled())return;quoteErrors=errors;try{for(var e:fetched.entrySet())quotes.put(e.getKey(),e.getValue());getPreferences(0).edit().putString("quotes",quotes.toString()).apply();new ToolsPage(this).capture();new ToolsPage(this).checkAlerts();}catch(Exception ignored){}if(tab.equals("Portfolio"))screen("Portfolio");});
+   runOnUiThread(()->{if(isFinishing()||isDestroyed())return;quoteBusy=false;if(!marketEnabled())return;quoteErrors=errors;try{for(var e:fetched.entrySet())quotes.put(e.getKey(),e.getValue());getPreferences(0).edit().putString("quotes",quotes.toString()).apply();new ToolsPage(this).capture();new ToolsPage(this).checkAlerts();}catch(Exception ignored){}if(tab.equals("Portfolio")||tab.equals("Tools"))screen(tab);});
   });
  }
  String quoteDate(long seconds){if(seconds<=0)return "Unknown";return new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm z",Locale.US).format(new Date(seconds*1000));}

@@ -1,0 +1,113 @@
+package com.blinkgpt.app;
+
+import android.app.*;
+import android.os.*;
+import android.content.*;
+import android.content.res.ColorStateList;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
+import android.provider.OpenableColumns;
+import android.view.*;
+import android.widget.*;
+import com.google.mlkit.vision.common.InputImage;
+import com.google.mlkit.vision.text.TextRecognition;
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions;
+import org.json.*;
+import java.io.*;
+import java.nio.charset.StandardCharsets;
+import java.util.*;
+import java.util.concurrent.*;
+
+public class MainActivity extends Activity {
+ static final int BG=0xff101720,CARD=0xff1b2733,FG=0xffeef5fb,MUTED=0xffa9b9c9,ACCENT=0xff76dfb2;
+ static final int PICK_IMAGE=11,PICK_DOC=12,SAVE=13;
+ static final String PROMPT="Extract only visible financial data from these Blink screenshots or statements. Return ONLY a JSON object with holdings (array of {symbol, quantity, value, cost, currency}), transactions (array of {date,type,symbol,quantity,amount,currency,reference}), and asOf (ISO date if visible). Use null for unknown fields; do not estimate or invent. Types: buy, sell, deposit, withdrawal, dividend, fee, tax, other. Do not infer missing transactions. Distinguish current value from cost, and USD from ILS. Omit account numbers and identifying information. Return empty arrays if not shown.";
+ LinearLayout root; String tab="Portfolio", exportPending=""; JSONObject data; ArrayList<Uri> images=new ArrayList<>();
+ final ExecutorService io=Executors.newSingleThreadExecutor();
+ boolean busy=false;
+ @Override public void onCreate(Bundle b){super.onCreate(b);getWindow().setStatusBarColor(BG);getWindow().setNavigationBarColor(BG);data=load();screen("Portfolio");handle(getIntent());}
+ @Override protected void onNewIntent(Intent i){super.onNewIntent(i);setIntent(i);handle(i);}
+ JSONObject load(){try{return new JSONObject(getPreferences(0).getString("portfolio","{}"));}catch(Exception e){return new JSONObject();}}
+ JSONArray arr(String name){JSONArray a=data.optJSONArray(name);return a==null?new JSONArray():a;}
+ void save(){if(!getPreferences(0).edit().putString("portfolio",data.toString()).commit())toast("Storage write failed");}
+ void toast(String s){Toast.makeText(this,s,Toast.LENGTH_LONG).show();}
+ int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
+ GradientDrawable shape(int color,int radius){GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(radius));return d;}
+ LinearLayout column(){LinearLayout l=new LinearLayout(this);l.setOrientation(1);return l;}
+ TextView text(String s,int size,int color,boolean bold){TextView v=new TextView(this);v.setText(s);v.setTextSize(size);v.setTextColor(color);if(bold)v.setTypeface(Typeface.DEFAULT,Typeface.BOLD);return v;}
+ void label(LinearLayout p,String s,int size,int color,boolean bold){TextView t=text(s,size,color,bold);t.setPadding(0,dp(5),0,dp(5));p.addView(t);}
+ LinearLayout card(LinearLayout p){LinearLayout c=column();c.setPadding(dp(16),dp(13),dp(16),dp(13));c.setBackground(shape(CARD,18));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.setMargins(0,dp(7),0,dp(7));p.addView(c,lp);return c;}
+ void button(LinearLayout p,String s,Runnable r){Button b=new Button(this);b.setText(s);b.setAllCaps(false);b.setTextColor(FG);b.setTextSize(15);b.setBackgroundTintList(ColorStateList.valueOf(0xff30465a));b.setOnClickListener(v->r.run());p.addView(b,new LinearLayout.LayoutParams(-1,dp(50)));}
+ void screen(String name){
+  tab=name;LinearLayout outer=column();outer.setBackgroundColor(BG);outer.setPadding(dp(16),dp(12),dp(16),dp(8));setContentView(outer);
+  label(outer,"Blink GPT",30,FG,true);label(outer,"PRIVATE  •  READ-ONLY  •  LOCAL",12,ACCENT,true);
+  LinearLayout nav=new LinearLayout(this);for(String n:new String[]{"Portfolio","Import","Export"}){TextView t=text(n,15,n.equals(name)?ACCENT:MUTED,true);t.setGravity(Gravity.CENTER);t.setPadding(0,dp(15),0,dp(15));nav.addView(t,new LinearLayout.LayoutParams(0,-2,1));t.setOnClickListener(v->screen(n));}outer.addView(nav);
+  ScrollView scroll=new ScrollView(this);outer.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));root=column();scroll.addView(root);
+  if(name.equals("Portfolio"))portfolio();else if(name.equals("Import"))imports();else exports();
+ }
+ String val(JSONObject o,String k){return o.isNull(k)?"":o.optString(k,"");}
+ String show(JSONObject o,String k){String s=val(o,k);return s.isEmpty()?"—":s;}
+ void portfolio(){
+  JSONArray h=arr("holdings"),t=arr("transactions");LinearLayout c=card(root);label(c,"Portfolio snapshot",20,FG,true);label(c,"As of: "+data.optString("asOf","Not specified"),13,MUTED,false);
+  TreeMap<String,Double> totals=new TreeMap<>();int unknown=0;
+  for(int i=0;i<h.length();i++){JSONObject o=h.optJSONObject(i);if(o==null)continue;String cc=val(o,"currency");double v=o.optDouble("value",Double.NaN);if(cc.isEmpty()||!Double.isFinite(v)){unknown++;continue;}totals.put(cc,totals.getOrDefault(cc,0d)+v);}
+  if(totals.isEmpty())label(c,"No confirmed valuation yet",19,FG,true);
+  for(var e:totals.entrySet())label(c,e.getKey()+" "+String.format(Locale.US,"%,.2f",e.getValue()),29,ACCENT,true);
+  if(unknown>0)label(c,unknown+" holding(s) missing value or currency; totals are partial.",13,MUTED,false);
+  label(c,"Snapshot values only • not live market prices",12,MUTED,false);
+  label(root,"Holdings ("+h.length()+")",20,FG,true);
+  for(int i=0;i<h.length();i++){JSONObject o=h.optJSONObject(i);if(o==null)continue;LinearLayout item=card(root);label(item,show(o,"symbol")+"    "+show(o,"currency")+" "+show(o,"value"),19,FG,true);label(item,"Shares "+show(o,"quantity")+"  •  Cost "+show(o,"cost"),14,MUTED,false);}
+  label(root,"Transactions ("+t.length()+")",20,FG,true);
+  for(int i=Math.max(0,t.length()-30);i<t.length();i++){JSONObject o=t.optJSONObject(i);if(o==null)continue;LinearLayout item=card(root);label(item,show(o,"type")+"  "+val(o,"symbol"),17,FG,true);label(item,show(o,"date")+"  •  "+show(o,"currency")+" "+show(o,"amount"),14,MUTED,false);}
+  if(t.length()>30)label(root,"Showing last 30 imported rows; export includes all.",12,MUTED,false);
+  button(root,"Import portfolio data",()->screen("Import"));button(root,"Edit or review saved JSON",()->edit(data.toString(),"Replace saved data",true));
+ }
+ void imports(){
+  LinearLayout c=card(root);label(c,"Screenshots",21,FG,true);label(c,"Share directly from Android or select multiple Blink screenshots. Offline OCR supports Latin text; use ChatGPT for Hebrew and layout interpretation.",14,MUTED,false);
+  button(c,"Select screenshots",()->pick("image/*",PICK_IMAGE,true));if(!images.isEmpty()){label(c,images.size()+" screenshot(s) selected",14,ACCENT,true);button(c,"Read text on device",()->ocr(0,new StringBuilder()));button(c,"Share screenshots to ChatGPT",()->shareImages());}
+  button(c,"Copy ChatGPT extraction prompt",()->copy(PROMPT));
+  button(c,"Paste ChatGPT JSON",()->edit("","Review imported data",false));
+  LinearLayout d=card(root);label(d,"Broker report",21,FG,true);label(d,"Import Excel .xlsx or CSV, inspect sheets and map columns. Original files are not uploaded.",14,MUTED,false);button(d,"Choose report / JSON",()->pick("*/*",PICK_DOC,false));
+  button(root,"Enter holdings manually",()->edit("{\"holdings\":[{\"symbol\":\"\",\"quantity\":null,\"value\":null,\"cost\":null,\"currency\":\"\"}]}","Review imported data",false));
+ }
+ void exports(){
+  LinearLayout c=card(root);label(c,"ChatGPT export",21,FG,true);label(c,"Send confirmed portfolio data with dates, original currencies and transaction history. Review before sharing.",14,MUTED,false);
+  button(c,"Copy report",()->copy(report()));button(c,"Share report",()->shareText(report()));button(c,"Save JSON backup",()->{exportPending=data.toString();Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/json").putExtra(Intent.EXTRA_TITLE,"blink-gpt-portfolio.json").addCategory(Intent.CATEGORY_OPENABLE);startActivityForResult(i,SAVE);});
+  button(c,"Import JSON backup",()->pick("application/json",PICK_DOC,false));
+  button(root,"Clear all local portfolio data",()->new AlertDialog.Builder(this).setTitle("Delete local data?").setMessage("This removes confirmed holdings and transactions from this device.").setNegativeButton("Cancel",null).setPositiveButton("Delete",(d,w)->{data=new JSONObject();save();screen("Portfolio");}).show());
+ }
+ String report(){return "Analyze my confirmed Blink portfolio snapshot below. Values may be stale, currencies must not be combined without FX, and transactions may be incomplete. Do not infer missing holdings or cash. Ask about unclear data.\n\n"+data.toString();}
+ void copy(String s){((android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("Blink GPT",s));toast("Copied. Paste into ChatGPT.");}
+ void shareText(String s){startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,s),"Share to ChatGPT"));}
+ void shareImages(){if(images.isEmpty())return;copy(PROMPT);Intent i=new Intent(images.size()==1?Intent.ACTION_SEND:Intent.ACTION_SEND_MULTIPLE).setType("image/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION).putExtra(Intent.EXTRA_TEXT,PROMPT);if(images.size()==1)i.putExtra(Intent.EXTRA_STREAM,images.get(0));else i.putParcelableArrayListExtra(Intent.EXTRA_STREAM,images);ClipData clip=ClipData.newRawUri("Screenshot",images.get(0));for(int n=1;n<images.size();n++)clip.addItem(new ClipData.Item(images.get(n)));i.setClipData(clip);startActivity(Intent.createChooser(i,"Share screenshots to ChatGPT"));}
+ void pick(String mime,int code,boolean multiple){Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType(mime).addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_ALLOW_MULTIPLE,multiple);startActivityForResult(i,code);}
+ void handle(Intent i){String action=i.getAction();if(!Intent.ACTION_SEND.equals(action)&&!Intent.ACTION_SEND_MULTIPLE.equals(action))return;String type=i.getType();if(type!=null&&type.startsWith("image/")){images.clear();if(Intent.ACTION_SEND_MULTIPLE.equals(action)){ArrayList<Uri> list=i.getParcelableArrayListExtra(Intent.EXTRA_STREAM);if(list!=null)images.addAll(list);}else{Uri u=i.getParcelableExtra(Intent.EXTRA_STREAM);if(u!=null)images.add(u);}screen("Import");}else{Uri u=i.getParcelableExtra(Intent.EXTRA_STREAM);if(u!=null)readDoc(u);}i.setAction(null);}
+ @Override protected void onActivityResult(int req,int result,Intent i){super.onActivityResult(req,result,i);if(result!=RESULT_OK||i==null)return;if(req==PICK_IMAGE){images.clear();ClipData cl=i.getClipData();if(cl!=null){for(int n=0;n<cl.getItemCount();n++)images.add(cl.getItemAt(n).getUri());}else if(i.getData()!=null)images.add(i.getData());screen("Import");}else if(req==PICK_DOC&&i.getData()!=null)readDoc(i.getData());else if(req==SAVE&&i.getData()!=null){try(OutputStream out=getContentResolver().openOutputStream(i.getData())){out.write(exportPending.getBytes(StandardCharsets.UTF_8));toast("Backup saved");}catch(Exception e){toast("Could not save backup");}}}
+ void ocr(int idx,StringBuilder out){if(idx>=images.size()){new AlertDialog.Builder(this).setTitle("Recognized text (review before using)").setMessage(out.length()==0?"No text recognized":out.toString()).setNegativeButton("Close",null).setPositiveButton("Copy prompt + text",(d,w)->copy(PROMPT+"\n\n"+out)).show();return;}
+  try{var recognizer=TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS);recognizer.process(InputImage.fromFilePath(this,images.get(idx))).addOnSuccessListener(t->{out.append("\nScreenshot ").append(idx+1).append("\n").append(t.getText());recognizer.close();ocr(idx+1,out);}).addOnFailureListener(e->{recognizer.close();out.append("\nScreenshot ").append(idx+1).append(": recognition failed\n");ocr(idx+1,out);});}catch(Exception e){out.append("\nUnreadable screenshot\n");ocr(idx+1,out);}
+ }
+ void readDoc(Uri u){if(busy){toast("An import is already running");return;}busy=true;toast("Reading file locally");io.execute(()->{try(InputStream in=getContentResolver().openInputStream(u)){byte[] bytes=Statement.read(in,Statement.LIMIT);String s=new String(bytes,StandardCharsets.UTF_8).trim();if(s.startsWith("{")){new JSONObject(s);runOnUiThread(()->{busy=false;edit(s,"Review imported data",false);});}else{var sheets=Statement.parse(bytes);runOnUiThread(()->{busy=false;chooseSheet(sheets);});}}catch(Exception e){runOnUiThread(()->{busy=false;toast("Import failed: "+e.getClass().getSimpleName()+". Use a UTF-8 CSV or standard XLSX.");});}});}
+ void chooseSheet(Map<String,List<List<String>>> sheets){String[] keys=sheets.keySet().toArray(new String[0]);new AlertDialog.Builder(this).setTitle("Select worksheet").setItems(keys,(d,w)->chooseHeader(sheets.get(keys[w]))).setNegativeButton("Cancel",null).show();}
+ void chooseHeader(List<List<String>> rows){if(rows.isEmpty()){toast("Empty worksheet");return;}int n=Math.min(rows.size(),25);String[] items=new String[n];for(int i=0;i<n;i++)items[i]=(i+1)+": "+String.join(" | ",rows.get(i));new AlertDialog.Builder(this).setTitle("Choose the column header row").setItems(items,(d,w)->new AlertDialog.Builder(this).setTitle("What does this sheet contain?").setItems(new String[]{"Transactions / activity","Current holdings"},(x,y)->map(rows,w,y==0)).show()).setNegativeButton("Cancel",null).show();}
+ static String norm(String s){return s.toLowerCase(Locale.ROOT).replaceAll("[\\s_\\-()/]+","");}
+ static int detect(List<String> headers,String aliases){for(String a:aliases.split("\\|"))for(int i=0;i<headers.size();i++)if(norm(headers.get(i)).equals(norm(a)))return i+1;return 0;}
+ void map(List<List<String>> rows,int header,boolean transactions){
+  List<String> heads=rows.get(header);String[] keys=transactions?new String[]{"date","type","symbol","quantity","amount","currency","reference"}:new String[]{"symbol","quantity","value","cost","currency"};
+  Map<String,String> aliases=new HashMap<>();aliases.put("date","date|trade date|transaction date|תאריך|תאריך פעולה");aliases.put("type","type|action|activity|transaction type|סוג פעולה|פעולה|סוג");aliases.put("symbol","symbol|ticker|security|סימול|נייר ערך|טיקר");aliases.put("quantity","quantity|qty|shares|כמות|יחידות");aliases.put("amount","amount|net amount|total|סכום|תמורה");aliases.put("value","value|market value|current value|שווי|שווי שוק|שווי נוכחי");aliases.put("cost","cost|cost basis|עלות|עלות כוללת");aliases.put("currency","currency|ccy|מטבע");aliases.put("reference","reference|id|transaction id|אסמכתא|מספר פעולה");
+  ScrollView scroll=new ScrollView(this);LinearLayout content=column();content.setPadding(dp(18),dp(8),dp(18),dp(8));scroll.addView(content);Spinner[] selectors=new Spinner[keys.length];String[] options=new String[heads.size()+1];options[0]="Not present";for(int i=0;i<heads.size();i++)options[i+1]=(i+1)+". "+heads.get(i);
+  label(content,"Verify each field. Missing data stays unknown. Dates from Excel may be raw serial numbers; correct them in review.",14,MUTED,false);
+  for(int i=0;i<keys.length;i++){label(content,keys[i],15,FG,true);Spinner s=new Spinner(this);s.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,options));s.setSelection(detect(heads,aliases.get(keys[i])));content.addView(s);selectors[i]=s;}
+  new AlertDialog.Builder(this).setTitle("Map statement columns").setView(scroll).setNegativeButton("Cancel",null).setPositiveButton("Review",(d,w)->{try{JSONArray list=new JSONArray();for(int r=header+1;r<rows.size();r++){JSONObject o=new JSONObject();boolean any=false;for(int j=0;j<keys.length;j++){int idx=selectors[j].getSelectedItemPosition()-1;if(idx<0||idx>=rows.get(r).size())continue;String v=rows.get(r).get(idx).trim();if(v.isEmpty())continue;any=true;if(keys[j].matches("quantity|amount|value|cost")){try{double num=Double.parseDouble(v.replace(",",""));if(!Double.isFinite(num))throw new NumberFormatException();o.put(keys[j],num);}catch(Exception e){o.put(keys[j],v);}}else o.put(keys[j],v);}if(any)list.put(o);}JSONObject draft=new JSONObject().put(transactions?"transactions":"holdings",list);edit(draft.toString(2),"Review "+list.length()+" imported rows",false);}catch(Exception e){toast("Could not map sheet");}}).show();
+ }
+ void edit(String initial,String title,boolean replaceAll){EditText input=new EditText(this);input.setGravity(Gravity.TOP);input.setTypeface(Typeface.MONOSPACE);input.setTextSize(13);input.setText(initial);input.setMinLines(9);input.setMaxLines(18);input.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE|android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);AlertDialog dialog=new AlertDialog.Builder(this).setTitle(title).setMessage(replaceAll?"Review and replace all saved data.":"Verify values, currencies and dates. Holdings replace the existing snapshot; transactions append. Empty arrays do not overwrite data.").setView(input).setNegativeButton("Cancel",null).setPositiveButton("Review and save",null).create();dialog.setOnShowListener(x->dialog.getButton(-1).setOnClickListener(v->{try{String raw=input.getText().toString().trim();if(raw.startsWith("\u0060\u0060\u0060"))raw=raw.replaceFirst("^\\x60{3}(json)?\\s*","").replaceFirst("\\s*\\x60{3}$","");JSONObject draft=new JSONObject(raw);validate(draft);new AlertDialog.Builder(this).setTitle("Confirm portfolio update").setMessage("Holdings in import: "+draft.optJSONArray("holdings")+"\n\nTransaction rows: "+(draft.optJSONArray("transactions")==null?0:draft.optJSONArray("transactions").length())).setNegativeButton("Back",null).setPositiveButton("Save",(a,b)->{try{merge(draft,replaceAll);dialog.dismiss();screen("Portfolio");}catch(Exception e){toast("Could not save data");}}).show();}catch(Exception e){input.setError(e.getMessage());}}));dialog.show();}
+ void validate(JSONObject o)throws Exception{
+  if(!o.has("holdings")&&!o.has("transactions"))throw new IllegalArgumentException("Expected holdings or transactions array");
+  for(String k:new String[]{"holdings","transactions"}){if(!o.has(k))continue;JSONArray a=o.getJSONArray(k);if(a.length()>50000)throw new IllegalArgumentException("Too many records");for(int i=0;i<a.length();i++){JSONObject row=a.getJSONObject(i);String[] nums=k.equals("holdings")?new String[]{"quantity","value","cost"}:new String[]{"quantity","amount"};for(String n:nums)if(row.has(n)&&!row.isNull(n)&&!Double.isFinite(row.optDouble(n,Double.NaN)))throw new IllegalArgumentException("Row "+(i+1)+": fix "+n+" or set it to null");if(k.equals("holdings")&&val(row,"symbol").trim().isEmpty())throw new IllegalArgumentException("Holding "+(i+1)+": symbol required");}}
+ }
+ void merge(JSONObject draft,boolean replace)throws Exception{if(replace){data=draft;save();return;}JSONArray h=draft.optJSONArray("holdings");if(h!=null&&h.length()>0){data.put("holdings",h);data.remove("asOf");if(draft.has("asOf")&&!draft.isNull("asOf"))data.put("asOf",draft.get("asOf"));}
+  JSONArray tx=draft.optJSONArray("transactions");if(tx!=null&&tx.length()>0){JSONArray all=arr("transactions");Set<String> ids=new HashSet<>();for(int i=0;i<all.length();i++){JSONObject row=all.getJSONObject(i);String id=val(row,"reference");if(!id.isEmpty())ids.add(id+"|"+val(row,"currency"));}for(int i=0;i<tx.length();i++){JSONObject row=tx.getJSONObject(i);String id=val(row,"reference");if(id.isEmpty()||ids.add(id+"|"+val(row,"currency")))all.put(row);}data.put("transactions",all);}
+  save();
+ }
+}

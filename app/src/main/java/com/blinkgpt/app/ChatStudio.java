@@ -18,18 +18,17 @@ final class ChatStudio{
  JSONArray array(String key){try{return new JSONArray(p().getString(key,"[]"));}catch(Exception e){return new JSONArray();}}
  void put(String key,Object v){p().edit().putString(key,v.toString()).commit();}
  void append(String key,JSONObject row,int cap){JSONArray in=array(key),out=new JSONArray();for(int i=Math.max(0,in.length()-cap+1);i<in.length();i++)out.put(in.opt(i));out.put(row);put(key,out);}
+
  void screen(){
-  LinearLayout c=a.card(a.root);a.label(c,"ChatGPT investment workspace",24,MainActivity.FG,true);a.label(c,"Your context stays on device until you explicitly share it. No ChatGPT API key, account access or automatic chat reading. Use the Android share sheet or attach the JSON in ChatGPT.",14,MainActivity.MUTED,false);
-  JSONObject profile=object("investorProfile");a.label(c,profile.length()==0?"No investment profile saved":profile.optString("goal","Profile saved")+" • "+profile.optString("horizon",""),15,MainActivity.ACCENT,true);
-  a.button(c,"Edit investment profile",()->profile());
-  String[] tasks={"Full portfolio review","Monthly investment review","Compare stocks and ETFs","Risk and diversification","ETF look-through and overlap","Taxes and dividends review","Data quality and reconciliation","Review previous analysis"};
-  for(String task:tasks)a.button(c,task,()->compose(task));
-  a.button(c,"Custom question for ChatGPT",()->compose(""));
-  a.button(c,"Paste ChatGPT analysis",()->paste(""));
-  a.button(c,"Saved analyses and decisions",()->archive());
-  a.button(c,"Investment journal",()->journal());
-  a.button(c,"Share monthly report",()->compose("Monthly investment report; compare previous dated analyses, list changed facts and open questions"));
-  a.label(c,"Saved analyses: "+array("aiAnalyses").length()+" • request history: "+array("aiRequests").length(),12,MainActivity.MUTED,false);
+  HomeUi ui=new HomeUi(a);LinearLayout hero=a.card(a.root);
+  hero.setBackground(a.shape(0xff203b34,22));a.label(hero,"Your AI investment workspace",23,MainActivity.FG,true);a.label(hero,"Share a reviewed portfolio snapshot with ChatGPT and keep its analysis here.",14,MainActivity.MUTED,false);
+  ui.primary(hero,"Ask ChatGPT",()->compose(""));a.button(hero,"Full portfolio review",()->compose("Full portfolio review"));
+  LinearLayout profile=a.card(a.root);ui.section(profile,"Investment profile","Edit",()->profile());JSONObject p=object("investorProfile");a.label(profile,p.length()==0?"Set your goals, time horizon and preferences.":p.optString("goal","Profile saved")+" • "+p.optString("horizon",""),14,MainActivity.MUTED,false);
+  LinearLayout tasks=a.card(a.root);ui.section(tasks,"Popular analyses",null,null);
+  String[][] items={{"plan","Monthly investment review","Review contributions and target allocation"},{"search","Compare stocks and ETFs","Research potential investments"},{"chart","Risk and diversification","Identify concentration and portfolio risks"},{"tools","ETF look-through and overlap","Understand your underlying exposure"},{"plan","Taxes and dividends review","Review reported income and costs"},{"settings","Data quality and reconciliation","Check missing or conflicting data"},{"chat","Review previous analysis","Revisit earlier conclusions"}};
+  for(int i=0;i<items.length;i++){String[] item=items[i];if(i>0)ui.divider(tasks);ui.tile(tasks,item[0],item[1],item[2],()->compose(item[1]));}
+  LinearLayout archive=a.card(a.root);ui.section(archive,"Your research history",null,null);ui.tile(archive,"import","Paste ChatGPT analysis","Save a response without changing your portfolio",()->paste(""));ui.divider(archive);ui.tile(archive,"chat","Saved analyses and decisions",array("aiAnalyses").length()+" "+a.local("saved analyses"),()->archive());ui.divider(archive);ui.tile(archive,"plan","Investment journal","Record your investment decisions",()->journal());ui.divider(archive);ui.tile(archive,"export","Share monthly report","Create a dated review packet",()->compose("Monthly investment report; compare previous dated analyses, list changed facts and open questions"));
+  a.label(a.root,"Private until you share. No API key or automatic chat access.",12,MainActivity.MUTED,false);
  }
  void profile(){
   JSONObject old=object("investorProfile");LinearLayout l=a.column();ScrollView scroll=new ScrollView(a);scroll.addView(l);

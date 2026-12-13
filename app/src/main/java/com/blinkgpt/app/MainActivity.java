@@ -21,10 +21,10 @@ import java.util.*;
 import java.util.concurrent.*;
 
 public class MainActivity extends Activity {
- static final int BG=0xff101720,CARD=0xff1b2733,FG=0xffeef5fb,MUTED=0xffa9b9c9,ACCENT=0xff76dfb2;
+ static final int BG=0xff0d151f,CARD=0xff172330,FG=0xffeef5fb,MUTED=0xffa9b9c9,ACCENT=0xff76dfb2;
  static final int PICK_IMAGE=11,PICK_DOC=12,SAVE=13;
  static final String PROMPT="Extract only visible financial data from these Blink screenshots or statements. Return ONLY a JSON object with holdings (array of {symbol, quantity, value, cost, currency}), transactions (array of {date,type,symbol,quantity,amount,currency,reference}), and asOf (ISO date if visible). Use null for unknown fields; do not estimate or invent. Types: buy, sell, deposit, withdrawal, dividend, fee, tax, other. Do not infer missing transactions. Distinguish current value from cost, and USD from ILS. Omit account numbers and identifying information. Return empty arrays if not shown.";
- LinearLayout root; String tab="Portfolio", exportPending=""; JSONObject data; ArrayList<Uri> images=new ArrayList<>();
+ LinearLayout root; ScrollView pageScroll; String tab="Portfolio", exportPending=""; JSONObject data; ArrayList<Uri> images=new ArrayList<>();
  final ExecutorService io=Executors.newSingleThreadExecutor();
  boolean busy=false;
  @Override public void onCreate(Bundle b){super.onCreate(b);getWindow().setStatusBarColor(BG);getWindow().setNavigationBarColor(BG);data=load();loadQuotes();if(getPreferences(0).getBoolean("secureWindow",false))getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);if(getPreferences(0).getBoolean("deviceLock",false)){authenticateLaunch();}else{screen("Portfolio");handle(getIntent());}}
@@ -36,18 +36,29 @@ public class MainActivity extends Activity {
  int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
  GradientDrawable shape(int color,int radius){GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(radius));return d;}
  LinearLayout column(){LinearLayout l=new LinearLayout(this);l.setOrientation(1);return l;}
- TextView text(String s,int size,int color,boolean bold){TextView v=new TextView(this);v.setText(local(s));v.setTextSize(size);v.setTextColor(color);if(bold)v.setTypeface(Typeface.DEFAULT,Typeface.BOLD);return v;}
+ TextView text(String s,int size,int color,boolean bold){TextView v=new TextView(this);v.setText(local(s));v.setTextSize(size);v.setTextColor(color);if(bold)v.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));v.setLineSpacing(dp(1),1f);return v;}
  void label(LinearLayout p,String s,int size,int color,boolean bold){TextView t=text(s,size,color,bold);t.setPadding(0,dp(5),0,dp(5));p.addView(t);}
- LinearLayout card(LinearLayout p){LinearLayout c=column();c.setPadding(dp(16),dp(13),dp(16),dp(13));c.setBackground(shape(CARD,18));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.setMargins(0,dp(7),0,dp(7));p.addView(c,lp);return c;}
- void button(LinearLayout p,String s,Runnable r){Button b=new com.google.android.material.button.MaterialButton(this);b.setText(local(s));b.setAllCaps(false);b.setTextColor(FG);b.setTextSize(15);b.setBackgroundTintList(ColorStateList.valueOf(0xff30465a));b.setPadding(dp(12),0,dp(12),0);b.setOnClickListener(v->r.run());LinearLayout.LayoutParams bp=new LinearLayout.LayoutParams(-1,dp(48));bp.setMargins(0,dp(4),0,dp(4));p.addView(b,bp);}
+ LinearLayout card(LinearLayout p){LinearLayout c=column();c.setPadding(dp(16),dp(14),dp(16),dp(14));GradientDrawable bg=shape(CARD,22);bg.setStroke(dp(1),0xff263747);c.setBackground(bg);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.setMargins(0,dp(7),0,dp(7));p.addView(c,lp);return c;}
+ void button(LinearLayout p,String s,Runnable r){Button b=new com.google.android.material.button.MaterialButton(this);b.setText(local(s));b.setAllCaps(false);b.setTextColor(FG);b.setTextSize(15);((com.google.android.material.button.MaterialButton)b).setCornerRadius(dp(14));b.setBackgroundTintList(ColorStateList.valueOf(0xff263b4e));b.setPadding(dp(12),0,dp(12),0);b.setOnClickListener(v->r.run());LinearLayout.LayoutParams bp=new LinearLayout.LayoutParams(-1,-2);b.setMinHeight(dp(48));bp.setMargins(0,dp(4),0,dp(4));p.addView(b,bp);}
  String local(String s){return getPreferences(0).getBoolean("hebrewUi",false)?Hebrew.text(s):s;}
+
  void screen(String name){
-  tab=name;LinearLayout outer=column();outer.setBackgroundColor(BG);outer.setLayoutDirection(getPreferences(0).getBoolean("hebrewUi",false)?View.LAYOUT_DIRECTION_RTL:View.LAYOUT_DIRECTION_LTR);outer.setPadding(dp(16),dp(12),dp(16),dp(8));setContentView(outer);
-  label(outer,"Blink GPT",30,FG,true);label(outer,"PRIVATE  •  READ-ONLY  •  LOCAL",12,ACCENT,true);
-  LinearLayout nav=new LinearLayout(this);for(String n:new String[]{"Portfolio","AI","Tools","Import","Export","Plan","Research","Settings"}){TextView t=text(n,13,n.equals(name)?ACCENT:MUTED,true);t.setGravity(Gravity.CENTER);t.setPadding(0,dp(15),0,dp(15));nav.addView(t,new LinearLayout.LayoutParams(dp(76),-2));t.setOnClickListener(v->screen(n));}HorizontalScrollView navScroll=new HorizontalScrollView(this);navScroll.setHorizontalScrollBarEnabled(false);navScroll.setFillViewport(true);navScroll.addView(nav);outer.addView(navScroll);
-  ScrollView scroll=new ScrollView(this);outer.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));root=column();scroll.addView(root);
-  if(name.equals("Portfolio")){requestQuotes(false);portfolio();new ToolsPage(this).dashboard();}else if(name.equals("AI"))new ChatStudio(this).screen();else if(name.equals("Tools"))new AdvancedPage(this).screen();else if(name.equals("Import"))imports();else if(name.equals("Export")){exports();new ToolsPage(this).ai();}else if(name.equals("Plan"))new ToolsPage(this).plan();else if(name.equals("Research"))new ToolsPage(this).research();else new ToolsPage(this).settings();
+  int priorScroll=name.equals(tab)&&pageScroll!=null?pageScroll.getScrollY():0;tab=name;HomeUi ui=new HomeUi(this);ui.shell(name);
+  if(name.equals("Portfolio")){requestQuotes(false);ui.home();}
+  else if(name.equals("Holdings")){requestQuotes(false);portfolio();}
+  else if(name.equals("Activity"))ui.activity();
+  else if(name.equals("Performance"))new ToolsPage(this).dashboard();
+  else if(name.equals("AI"))new ChatStudio(this).screen();
+  else if(name.equals("Tools"))new AdvancedPage(this).screen();
+  else if(name.startsWith("Tool:"))new AdvancedPage(this).detail(name.substring(5));
+  else if(name.equals("Import"))imports();
+  else if(name.equals("Export")){exports();new ToolsPage(this).ai();}
+  else if(name.equals("Plan"))new ToolsPage(this).plan();
+  else if(name.equals("Research"))new ToolsPage(this).research();
+  else if(name.equals("More"))ui.more();else new ToolsPage(this).settings();
+  if(priorScroll>0){ScrollView current=pageScroll;current.post(()->current.scrollTo(0,priorScroll));}
  }
+ @Override public void onBackPressed(){if(tab.startsWith("Tool:"))screen("Tools");else if(Arrays.asList("Holdings","Activity","Performance").contains(tab))screen("Portfolio");else if(Arrays.asList("Tools","Import","Export","Settings").contains(tab))screen("More");else if(!tab.equals("Portfolio"))screen("Portfolio");else super.onBackPressed();}
  String val(JSONObject o,String k){return o.isNull(k)?"":o.optString(k,"");}
  String show(JSONObject o,String k){String s=val(o,k);return s.isEmpty()?"—":s;}
  void portfolio(){
@@ -90,7 +101,7 @@ public class MainActivity extends Activity {
   if(todo.size()>25)todo=new ArrayList<>(todo.subList(0,25));
   final List<String> batch=todo;quoteBusy=true;lastAttempt=now;quoteErrors.clear();
   marketIo.execute(()->{Map<String,JSONObject> fetched=new TreeMap<>();Map<String,String> errors=new TreeMap<>();for(String s:batch){try{fetched.put(s,Market.fetchWithFallback(s,getPreferences(0).getString("finnhubToken","")));}catch(Exception e){errors.put(s,e.getMessage()==null?"Unavailable":e.getMessage());}}try{fetched.put("USDILS=X",Market.fetchFx());}catch(Exception e){errors.put("USDILS=X","Exchange rate unavailable");}
-   runOnUiThread(()->{if(isFinishing()||isDestroyed())return;quoteBusy=false;if(!marketEnabled())return;quoteErrors=errors;try{for(var e:fetched.entrySet())quotes.put(e.getKey(),e.getValue());getPreferences(0).edit().putString("quotes",quotes.toString()).apply();new ToolsPage(this).capture();new ToolsPage(this).checkAlerts();}catch(Exception ignored){}if(tab.equals("Portfolio")||tab.equals("Tools"))screen(tab);});
+   runOnUiThread(()->{if(isFinishing()||isDestroyed())return;quoteBusy=false;if(!marketEnabled())return;quoteErrors=errors;try{for(var e:fetched.entrySet())quotes.put(e.getKey(),e.getValue());getPreferences(0).edit().putString("quotes",quotes.toString()).apply();new ToolsPage(this).capture();new ToolsPage(this).checkAlerts();}catch(Exception ignored){}if(tab.equals("Portfolio")||tab.equals("Holdings")||tab.equals("Tool:Watchlist")||tab.equals("Tool:Paper portfolio"))screen(tab);});
   });
  }
  String quoteDate(long seconds){if(seconds<=0)return "Unknown";return new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm z",Locale.US).format(new Date(seconds*1000));}
@@ -118,9 +129,9 @@ public class MainActivity extends Activity {
  }
  void marketCard(){
   LinearLayout c=card(root);label(c,"Market prices",21,FG,true);
-  if(!marketEnabled()){label(c,"Free, unofficial Yahoo Finance quotes. May be delayed or unavailable. Only ticker symbols are sent to the provider; portfolio quantities and transactions remain on device.",14,MUTED,false);button(c,"Enable market prices",()->{getPreferences(0).edit().putBoolean("marketEnabled",true).apply();AlertWorker.schedule(this,getPreferences(0).getBoolean("backgroundAlerts",false));requestQuotes(true);screen("Portfolio");});return;}
+  if(!marketEnabled()){label(c,"Free, unofficial Yahoo Finance quotes. May be delayed or unavailable. Only ticker symbols are sent to the provider; portfolio quantities and transactions remain on device.",14,MUTED,false);button(c,"Enable market prices",()->{getPreferences(0).edit().putBoolean("marketEnabled",true).apply();AlertWorker.schedule(this,getPreferences(0).getBoolean("backgroundAlerts",false));requestQuotes(true);screen(tab);});return;}
   label(c,"Yahoo Finance • unofficial • regular session • delay not guaranteed",12,MUTED,false);
-  button(c,quoteBusy?"Refreshing…":"Refresh prices",()->{requestQuotes(true);screen("Portfolio");});
+  button(c,quoteBusy?"Refreshing…":"Refresh prices",()->{requestQuotes(true);screen(tab);});
   boolean provisional=arr("holdings").length()==0;label(c,provisional?"Estimated from net imported trades; verify complete history and corporate actions.":"Estimated using confirmed snapshot share quantities.",13,MUTED,false);
   JSONArray positions=marketPositions(),values=marketValuations();Map<Integer,JSONObject> byIndex=new HashMap<>();for(int i=0;i<values.length();i++){JSONObject v=values.optJSONObject(i);if(v!=null)byIndex.put(v.optInt("positionIndex"),v);}
   TreeMap<String,Double> sums=new TreeMap<>();int missing=0;long oldest=Long.MAX_VALUE;
@@ -137,7 +148,7 @@ public class MainActivity extends Activity {
   if(oldest!=Long.MAX_VALUE)label(c,"Oldest quote: "+quoteDate(oldest)+" • excludes cash",12,MUTED,false);
   if(!quoteErrors.isEmpty())label(c,quoteErrors.size()+" quote request(s) failed. Retry later; no invented prices.",12,MUTED,false);
   if(positionWarnings>0)label(c,positionWarnings+" symbol(s) omitted because transaction quantity, date or currency was inconsistent. Verify imports.",13,MUTED,false);if(positions.length()==0)label(c,"Import holdings or trade history first.",14,MUTED,false);
-  button(c,"Disable market prices",()->{getPreferences(0).edit().putBoolean("marketEnabled",false).remove("quotes").apply();AlertWorker.schedule(this,false);quotes=new JSONObject();screen("Portfolio");});
+  button(c,"Disable market prices",()->{getPreferences(0).edit().putBoolean("marketEnabled",false).remove("quotes").apply();AlertWorker.schedule(this,false);quotes=new JSONObject();screen(tab);});
  }
 
 

@@ -50,7 +50,38 @@ try {
   sql = new DatabaseSync(path);
   const persisted = await tool("get_sync_test_portfolio", "owner");
   assert.equal(JSON.parse(persisted.result.content[0].text).revision, 1);
-  console.log("8 worker assertions passed, including SQLite reopen and concurrent writes");
+  const pairingEnv = { ...env, BLINK_SITE_KEY: "local-test-key", BLINK_RELAY_ORIGIN: "https://relay.example" };
+  const pairUrl = "https://blink.example/pair-test?challenge=" + "A".repeat(43);
+  const page = await worker.fetch(new Request(pairUrl, {
+    headers: { "oai-authenticated-user-id": "owner" },
+  }), pairingEnv);
+  const markup = await page.text();
+  const body = new URLSearchParams({
+    expires: markup.match(/name="expires" value="([^"]+)"/)[1],
+    proof: markup.match(/name="proof" value="([^"]+)"/)[1],
+  });
+  const post = (url, subject, fields) => worker.fetch(new Request(url, {
+    method: "POST", headers: { "oai-authenticated-user-id": subject, Origin: "null" },
+    body: fields,
+  }), pairingEnv);
+  const originalFetch = globalThis.fetch;
+  let approvals = 0;
+  globalThis.fetch = async (url, options) => {
+    approvals++;
+    assert.equal(url.pathname, "/site/approve");
+    assert.equal(options.headers["X-Blink-Site-Subject"], "owner");
+    return Response.json({ approved: true });
+  };
+  try {
+    assert.equal((await post(pairUrl, "other", body)).status, 403);
+    assert.equal((await post(pairUrl.replace(/A+$/, "B".repeat(43)), "owner", body)).status, 403);
+    assert.equal((await post(pairUrl, "owner", new URLSearchParams())).status, 403);
+    assert.equal((await post(pairUrl, "owner", body)).status, 200);
+    assert.equal(approvals, 1);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+  console.log("Worker assertions passed, including signed mobile approval, SQLite reopen and concurrent writes");
 } finally {
   sql.close();
   rmSync(directory, { recursive: true, force: true });

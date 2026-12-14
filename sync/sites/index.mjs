@@ -171,14 +171,57 @@ function errorMessage(cause) {
   return cause.status === 409 ? cause.message : "Synchronization unavailable";
 }
 
-function pairingPage(challenge) {
+async function pairingKey(secret) {
+  return crypto.subtle.importKey("raw", new TextEncoder().encode(secret),
+    { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]);
+}
+
+function pairingMessage(subject, challenge, expires) {
+  return new TextEncoder().encode(JSON.stringify(["blink-pair-v1", subject, challenge, expires]));
+}
+
+async function pairingProof(secret, subject, challenge, expires) {
+  const bytes = await crypto.subtle.sign("HMAC", await pairingKey(secret),
+    pairingMessage(subject, challenge, expires));
+  return Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, "0")).join("");
+}
+
+async function validatePairingProof(request, secret, subject, challenge) {
+  if (request.headers.get("Content-Type")?.split(";")[0] !== "application/x-www-form-urlencoded") return false;
+  const reader = request.body?.getReader();
+  if (!reader) return false;
+  const decoder = new TextDecoder();
+  let size = 0;
+  let body = "";
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    size += value.length;
+    if (size > 256) {
+      await reader.cancel();
+      return false;
+    }
+    body += decoder.decode(value, { stream: true });
+  }
+  const fields = new URLSearchParams(body + decoder.decode());
+  const expires = fields.get("expires");
+  const proof = fields.get("proof");
+  const now = Math.floor(Date.now() / 1000);
+  if (!expires || !/^\d{10}$/.test(expires) || Number(expires) <= now ||
+      Number(expires) > now + 600 || !proof || !/^[a-f0-9]{64}$/.test(proof)) return false;
+  const signature = Uint8Array.from(proof.match(/../g), byte => Number.parseInt(byte, 16));
+  return crypto.subtle.verify("HMAC", await pairingKey(secret), signature,
+    pairingMessage(subject, challenge, expires));
+}
+
+function pairingPage(challenge, expires, proof) {
   const accepted = challenge === null;
   return new Response(`<!doctype html><html lang="en"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Blink GPT device test</title>
 <main><h1>${accepted ? "Device test approved" : "Approve this synthetic device test?"}</h1>
 <p>${accepted ? "Return to Blink GPT to finish the test." : "Only approve a test you started from your Blink GPT device."}</p>
-${accepted ? "" : `<form method="post" action="/pair-test?challenge=${challenge}"><button type="submit">Approve synthetic test</button></form>`}
+${accepted ? "" : `<form method="post" action="/pair-test?challenge=${challenge}"><input type="hidden" name="expires" value="${expires}"><input type="hidden" name="proof" value="${proof}"><button type="submit">Approve synthetic test</button></form>`}
 </main></html>`, { headers: { ...headers, "Content-Type": "text/html; charset=utf-8",
     "Referrer-Policy": "no-referrer",
     "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'; form-action 'self'" } });
@@ -218,9 +261,15 @@ export default {
       if (url.pathname === "/pair-test" && env.BLINK_RELAY_ORIGIN && env.BLINK_SITE_KEY) {
         const challenge = url.searchParams.get("challenge");
         if (!challenge || !/^[A-Za-z0-9_-]{43}$/.test(challenge)) return json({ error: "Invalid challenge" }, 400);
-        if (request.method === "GET") return pairingPage(challenge);
+        if (request.method === "GET") {
+          const expires = String(Math.floor(Date.now() / 1000) + 600);
+          const proof = await pairingProof(env.BLINK_SITE_KEY, subject, challenge, expires);
+          return pairingPage(challenge, expires, proof);
+        }
         if (request.method === "POST") {
-          if (request.headers.get("Origin") !== url.origin) return json({ error: "Access denied" }, 403);
+          if (!await validatePairingProof(request, env.BLINK_SITE_KEY, subject, challenge)) {
+            return json({ error: "Approval expired or invalid. Reopen the approval link." }, 403);
+          }
           await relayCall(env, subject, "/site/approve", { challenge });
           return pairingPage(null);
         }

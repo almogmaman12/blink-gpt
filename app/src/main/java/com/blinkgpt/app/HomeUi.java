@@ -18,7 +18,7 @@ final class HomeUi {
  static final String[] ICONS={"home","chart","chat","settings"};
  static int selected(String page){
   if(Arrays.asList("Portfolio","Holdings","Activity","Performance","Plan").contains(page))return 1;
-  if(Arrays.asList("Insights","AI","Research").contains(page))return 2;
+  if(page.startsWith("Tool:")||Arrays.asList("Insights","AI","Research","Tools").contains(page))return 2;
   if(Arrays.asList("Home","Import").contains(page))return 0;
   return 3;
  }

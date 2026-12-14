@@ -25,6 +25,8 @@ public class AppSmokeTest{
   try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
    scenario.onActivity(a->{try{a.getPreferences(0).edit().clear().commit();a.data=new JSONObject("{\"asOf\":\"2025-01-01\",\"holdings\":[{\"symbol\":\"DEMO\",\"quantity\":\"2\",\"value\":125,\"cost\":100,\"currency\":\"USD\"}],\"transactions\":[{\"date\":\"2025-01-01\",\"type\":\"buy\",\"symbol\":\"DEMO\",\"amount\":\"-100\",\"currency\":\"USD\"}]}");a.screen("Home");}catch(Exception e){throw new AssertionError(e);}});
    capture("home");
+   scenario.onActivity(a->a.screen("Portfolio"));capture("portfolio");
+   scenario.onActivity(a->a.screen("Insights"));capture("insights");
    scenario.onActivity(a->a.screen("AI"));capture("chatgpt");
    scenario.onActivity(a->a.screen("Import"));capture("import");
    scenario.onActivity(a->a.screen("Tools"));capture("tools");

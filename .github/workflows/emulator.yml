@@ -37,7 +37,7 @@ jobs:
           script: |
             gradle --no-daemon :app:connectedDebugAndroidTest
             mkdir -p ui-screens
-            for name in home chatgpt import tools; do adb exec-out run-as com.blinkgpt.app cat "cache/ui-screens/$name.png" > "ui-screens/$name.png" && test -s "ui-screens/$name.png" || exit 1; done
+            for name in home portfolio insights chatgpt import tools; do adb exec-out run-as com.blinkgpt.app cat "cache/ui-screens/$name.png" > "ui-screens/$name.png" && test -s "ui-screens/$name.png" || exit 1; done
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -5,6 +5,9 @@ on:
     branches: [main]
     paths: ['app/build.gradle']
   workflow_dispatch:
+concurrency:
+  group: blink-signed-release
+  cancel-in-progress: false
 permissions:
   contents: write
 jobs:
@@ -72,13 +75,26 @@ jobs:
           path: Blink-GPT.apk
           if-no-files-found: error
       - name: Publish signed release
-        if: github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" Blink-GPT.apk
+          VERSION="$(sed -n "s/^[[:space:]]*versionName '\([^']*\)'/\1/p" app/build.gradle)"
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Invalid release version"; exit 1; }
+          TAG="v$VERSION"
+          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "$TAG" ]]; then
+            echo "Tag does not match app version"; exit 1
+          fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG already exists. Bump the version for a new update."
+            exit 0
+          fi
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            gh release create "$TAG" Blink-GPT.apk --verify-tag --generate-notes --title "Blink GPT $TAG"
           else
-            gh release create "$GITHUB_REF_NAME" Blink-GPT.apk --verify-tag --generate-notes --title "Blink GPT $GITHUB_REF_NAME"
+            if git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null 2>&1; then
+              echo "Existing tag without release: publish explicitly from that tag."
+              exit 1
+            fi
+            gh release create "$TAG" Blink-GPT.apk --target "$GITHUB_SHA" --generate-notes --title "Blink GPT $TAG"
           fi

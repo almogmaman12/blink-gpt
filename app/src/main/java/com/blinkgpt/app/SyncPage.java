@@ -211,15 +211,83 @@ final class SyncPage {
         JSONObject snapshot = sync.cachedPortfolio();
         if (snapshot == null) return;
         JSONArray analyses = snapshot.optJSONArray("analyses");
-        if (analyses == null || analyses.length() == 0) return;
-        LinearLayout card = activity.card(activity.root);
-        label(card, "Saved ChatGPT analyses", true);
-        for (int i = analyses.length() - 1; i >= Math.max(0, analyses.length() - 10); i--) {
-            JSONObject analysis = analyses.optJSONObject(i);
-            if (analysis == null) continue;
-            label(card, analysis.optString("asOf") + " · " + activity.local("Unverified analysis"), false);
-            label(card, analysis.optString("summary"), false);
+        if (analyses != null && analyses.length() > 0) {
+            LinearLayout card = activity.card(activity.root);
+            label(card, "Saved ChatGPT analyses", true);
+            JSONObject latest = analyses.optJSONObject(analyses.length() - 1);
+            if (latest != null) {
+                label(card, latest.optString("asOf") + " · " + activity.local("Unverified analysis"), false);
+                String summary = latest.optString("summary");
+                label(card, summary.length() > 360 ? summary.substring(0, 360) + "…" : summary, false);
+                activity.button(card, "Read latest analysis", () -> analysisDialog(latest));
+            }
+            if (analyses.length() > 1) {
+                activity.button(card, "Browse past analyses", () -> {
+                    String[] titles = new String[analyses.length()];
+                    for (int i = 0; i < titles.length; i++) {
+                        JSONObject item = analyses.optJSONObject(titles.length - 1 - i);
+                        if (item == null) continue;
+                        String summary = item.optString("summary");
+                        titles[i] = item.optString("asOf") + " · " +
+                            (summary.length() > 72 ? summary.substring(0, 72) + "…" : summary);
+                    }
+                    new AlertDialog.Builder(activity).setTitle(activity.local("Saved ChatGPT analyses"))
+                        .setItems(titles, (dialog, selected) ->
+                            analysisDialog(analyses.optJSONObject(titles.length - 1 - selected)))
+                        .setNegativeButton(activity.local("Close"), null).show();
+                });
+            }
         }
+        JSONObject workspace = snapshot.optJSONObject("workspace");
+        if (workspace != null) {
+            LinearLayout card = activity.card(activity.root);
+            label(card, "Investor workspace", true);
+            JSONArray watchlist = workspace.optJSONArray("watchlist");
+            if (watchlist != null && watchlist.length() > 0) label(card, arrayText(watchlist), false);
+            activity.button(card, "View calendar, goals and journal", () -> {
+                StringBuilder details = new StringBuilder();
+                appendWorkspace(details, workspace);
+                new AlertDialog.Builder(activity).setTitle(activity.local("Investor workspace"))
+                    .setMessage(details.toString()).setPositiveButton(activity.local("Close"), null).show();
+            });
+        }
+    }
+
+    private void analysisDialog(JSONObject analysis) {
+        if (analysis == null) return;
+        new AlertDialog.Builder(activity).setTitle(activity.local("Saved ChatGPT analysis"))
+            .setMessage(proposalDetails("analysis.save", analysis))
+            .setPositiveButton(activity.local("Close"), null).show();
+    }
+
+    void showTransactions() {
+        JSONObject snapshot = sync.cachedPortfolio();
+        JSONArray transactions = snapshot == null ? null : snapshot.optJSONArray("transactions");
+        if (transactions == null || transactions.length() == 0) return;
+        LinearLayout card = activity.card(activity.root);
+        label(card, "Shared transactions", true);
+        activity.button(card, "Browse shared transactions", () -> {
+            java.util.List<Integer> order = HomeUi.recentIndices(transactions, transactions.length());
+            String[] rows = new String[order.size()];
+            for (int i = 0; i < rows.length; i++) {
+                JSONObject row = transactions.optJSONObject(order.get(i));
+                String amount = row.isNull("amount") ? "—" : row.optString("currency") + " " + row.optString("amount");
+                String symbol = row.isNull("symbol") ? "" : row.optString("symbol") + " · ";
+                rows[i] = row.optString("date") + " · " + activity.local(row.optString("type")) +
+                    " · " + symbol + amount;
+            }
+            new AlertDialog.Builder(activity).setTitle(activity.local("Shared transactions"))
+                .setItems(rows, (dialog, selected) -> {
+                    JSONObject row = transactions.optJSONObject(order.get(selected));
+                    StringBuilder details = new StringBuilder(rows[selected]);
+                    for (String field : new String[]{"quantity", "averagePrice", "fee", "cashBalance"}) {
+                        if (!row.isNull(field)) details.append((char) 10).append(activity.local(field))
+                            .append(": ").append(row.optString(field));
+                    }
+                    new AlertDialog.Builder(activity).setMessage(details.toString())
+                        .setPositiveButton(activity.local("Close"), null).show();
+                }).setNegativeButton(activity.local("Close"), null).show();
+        });
     }
 
     void showPlan() {
@@ -501,7 +569,7 @@ final class SyncPage {
                     } catch (android.content.ActivityNotFoundException error) {
                         activity.toast("Open a browser to continue.");
                     }
-                } else if (shouldRender && java.util.Arrays.asList("Home", "Portfolio sync", "Migration preview", "Portfolio", "Insights", "Plan").contains(activity.tab)) {
+                } else if (shouldRender && java.util.Arrays.asList("Home", "Portfolio sync", "Migration preview", "Portfolio", "Insights", "Activity", "Plan").contains(activity.tab)) {
                     activity.screen(activity.tab);
                 }
             });

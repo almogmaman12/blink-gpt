@@ -35,6 +35,8 @@ const portfolioReads = {
   get_portfolio_overview: "Read portfolio revision, source, dates and record counts.",
   get_portfolio_holdings: "Read the latest confirmed holdings snapshot without estimating missing prices.",
   get_portfolio_transactions: "Read up to 100 saved transaction rows, with offset pagination.",
+  get_portfolio_data_quality: "Check missing currencies, prices, costs and transaction amounts.",
+  get_portfolio_cash_activity: "Summarize saved cash activity, reported taxes, dividends and fees by currency and type.",
   get_investment_plan: "Read the current saved monthly investment plan.",
   get_saved_analyses: "Read up to 100 saved unverified analyses, with offset pagination.",
 };
@@ -70,9 +72,64 @@ function paginated(args) {
     (args.limit === undefined || Number.isInteger(args.limit) && args.limit >= 1 && args.limit <= 100);
 }
 
+function scaledDecimal(value) {
+  const negative = value.startsWith("-");
+  const [whole, fraction = ""] = (negative ? value.slice(1) : value).split(".");
+  const magnitude = BigInt(whole) * 1_000_000_000_000n + BigInt(fraction.padEnd(12, "0"));
+  return negative ? -magnitude : magnitude;
+}
+
+function decimalString(value) {
+  const magnitude = (value < 0n ? -value : value).toString().padStart(13, "0");
+  const fraction = magnitude.slice(-12).replace(/0+$/, "");
+  return (value < 0n ? "-" : "") + magnitude.slice(0, -12) + (fraction ? "." + fraction : "");
+}
+
+function cashActivity(transactions) {
+  const groups = new Map();
+  let withoutCurrency = 0;
+  for (const row of transactions) {
+    if (row.currency === "UNKNOWN") {
+      withoutCurrency++;
+      continue;
+    }
+    const key = row.currency + ":" + row.type;
+    const group = groups.get(key) ?? {
+      currency: row.currency, type: row.type, rows: 0, amounts: 0, fees: 0, amount: 0n, fee: 0n,
+    };
+    group.rows++;
+    if (row.amount != null) {
+      group.amounts++;
+      group.amount += scaledDecimal(row.amount);
+    }
+    if (row.fee != null) {
+      group.fees++;
+      group.fee += scaledDecimal(row.fee);
+    }
+    groups.set(key, group);
+  }
+  return {
+    withoutCurrency,
+    groups: [...groups.values()].map(group => ({
+      ...group, amount: group.amounts ? decimalString(group.amount) : null,
+      fee: group.fees ? decimalString(group.fee) : null,
+    })),
+  };
+}
+
 function portfolioOutput(name, state, args) {
   const { revision, holdings, transactions, analyses, plan } = state;
   if (name === "get_portfolio_holdings") return { revision, holdings };
+  if (name === "get_portfolio_data_quality") {
+    const positions = holdings?.holdings ?? [];
+    return { revision, missingSnapshot: holdings === null,
+      holdingsWithoutCurrency: positions.filter(row => row.currency === "UNKNOWN").length,
+      holdingsWithoutValue: positions.filter(row => row.value == null).length,
+      holdingsWithoutCost: positions.filter(row => row.cost == null).length,
+      transactionsWithoutAmount: transactions.filter(row => row.amount == null).length,
+      transactionsWithoutCurrency: transactions.filter(row => row.currency === "UNKNOWN").length };
+  }
+  if (name === "get_portfolio_cash_activity") return { revision, ...cashActivity(transactions) };
   if (name === "get_investment_plan") return { revision, plan };
   if (paginatedTools.has(name)) {
     const items = name === "get_saved_analyses" ? analyses : transactions;

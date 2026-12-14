@@ -4,8 +4,10 @@ import android.app.AlertDialog;
 import android.content.Intent;
 import android.net.Uri;
 import android.widget.LinearLayout;
+import java.math.BigDecimal;
 import java.text.DateFormat;
 import java.util.Date;
+import java.util.Set;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -98,6 +100,55 @@ final class SyncPage {
         }
     }
 
+    void showPlan() {
+        JSONObject snapshot = sync.cachedPortfolio();
+        JSONObject plan = snapshot == null ? null : snapshot.optJSONObject("plan");
+        if (plan == null) return;
+        LinearLayout card = activity.card(activity.root);
+        label(card, "Shared monthly plan", true);
+        label(card, plan.optString("currency") + " " + plan.optString("monthlyBudget"), false);
+        JSONArray targets = plan.optJSONArray("targets");
+        for (int i = 0; targets != null && i < targets.length(); i++) {
+            JSONObject item = targets.optJSONObject(i);
+            if (item != null) label(card, item.optString("symbol") + " · " +
+                BigDecimal.valueOf(item.optInt("basisPoints"), 2).stripTrailingZeros().toPlainString() + "%", false);
+        }
+    }
+
+    void proposePlan(JSONObject plan, Set<String> excluded) {
+        JSONObject snapshot = sync.cachedPortfolio();
+        if (snapshot == null) {
+            activity.toast("Sync the shared portfolio before preparing an update.");
+            return;
+        }
+        try {
+            JSONObject allocations = plan.getJSONObject("targets");
+            JSONArray targets = new JSONArray();
+            int sum = 0;
+            for (var names = allocations.keys(); names.hasNext();) {
+                String symbol = names.next();
+                double exact = allocations.getDouble(symbol) * 10000.0;
+                int points = (int) Math.round(exact);
+                if (Math.abs(points - exact) > 0.000001 || points <= 0) throw new IllegalArgumentException();
+                sum += points;
+                targets.put(new JSONObject().put("symbol", symbol).put("basisPoints", points));
+            }
+            if (sum != 10000) throw new IllegalArgumentException();
+            JSONObject payload = new JSONObject().put("currency", "USD")
+                .put("monthlyBudget", new BigDecimal(plan.getString("budget")).stripTrailingZeros().toPlainString())
+                .put("targets", targets).put("excluded", new JSONArray(excluded));
+            int revision = snapshot.getInt("revision");
+            new AlertDialog.Builder(activity)
+                .setTitle(activity.local("Prepare private review?"))
+                .setMessage(activity.local("Approving the proposal replaces the shared monthly plan."))
+                .setNegativeButton(activity.local("Cancel"), null)
+                .setPositiveButton(activity.local("Prepare review"), (dialog, button) ->
+                    run(true, () -> sync.propose("plan.replace", payload, revision))).show();
+        } catch (Exception error) {
+            activity.toast("Review the budget and use allocations of up to two decimal places.");
+        }
+    }
+
     void proposeMigration(boolean holdings) {
         JSONObject snapshot = sync.cachedPortfolio();
         if (snapshot == null) {
@@ -160,7 +211,7 @@ final class SyncPage {
                     } catch (android.content.ActivityNotFoundException error) {
                         activity.toast("Open a browser to continue.");
                     }
-                } else if (java.util.Arrays.asList("Portfolio sync", "Migration preview", "Portfolio", "Insights").contains(activity.tab)) {
+                } else if (java.util.Arrays.asList("Portfolio sync", "Migration preview", "Portfolio", "Insights", "Plan").contains(activity.tab)) {
                     activity.screen(activity.tab);
                 }
             });

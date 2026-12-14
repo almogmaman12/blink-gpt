@@ -28,6 +28,13 @@ public class MainActivity extends Activity {
  final ExecutorService io=Executors.newSingleThreadExecutor();
  boolean busy=false;
  boolean portfolioSyncBusy=false;
+ String portfolioSyncMessage="";
+ TextView portfolioSyncStatus;
+ final ExecutorService portfolioSyncIo=Executors.newSingleThreadExecutor();
+ void showPortfolioSyncStatus(String message){
+  portfolioSyncMessage=message;
+  if(tab.equals("Portfolio sync")&&portfolioSyncStatus!=null)portfolioSyncStatus.setText(local(message));
+ }
  private final android.os.Handler portfolioSyncHandler=new android.os.Handler(android.os.Looper.getMainLooper());
  private final Runnable pollPortfolio=new Runnable(){
   @Override public void run(){

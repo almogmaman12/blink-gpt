@@ -28,6 +28,8 @@ final class SyncPage {
     void settings() {
         LinearLayout card = activity.card(activity.root);
         label(card, linked() ? "Account linked" : "Link your Blink GPT account", true);
+        activity.portfolioSyncStatus = activity.text(activity.portfolioSyncMessage, 14, MainActivity.MUTED, false);
+        card.addView(activity.portfolioSyncStatus);
         if (linked()) {
             long timestamp = sync.lastSyncMillis();
             if (timestamp > 0) label(card, activity.local("Last sync") + " " +
@@ -48,7 +50,8 @@ final class SyncPage {
                 })).show());
         }
         if (!linked() || sync.pendingLink()) {
-            activity.button(card, "Link account", () -> run(true, sync::beginLink));
+            activity.button(card, sync.pendingLink() ? "Reopen approval page" : "Link account",
+                () -> run(true, sync::beginLink));
             if (sync.pendingLink()) {
                 activity.button(card, "Finish linking", () -> run(true, this::finishAndSync));
             }
@@ -541,17 +544,20 @@ final class SyncPage {
     }
 
     private void run(boolean notify, Task task) {
-        if (activity.portfolioSyncBusy) return;
+        if (activity.portfolioSyncBusy) {
+            if (notify && !activity.tab.equals("Portfolio sync")) activity.toast("Checking sync…");
+            return;
+        }
         activity.portfolioSyncBusy = true;
-        activity.io.execute(() -> {
+        activity.showPortfolioSyncStatus("Checking sync…");
+        activity.portfolioSyncIo.execute(() -> {
             int before = notify ? -1 : cachedRevision();
             Uri next = null;
             String failure = null;
             try {
                 next = task.run();
             } catch (Exception error) {
-                failure = error instanceof PortfolioSync.SyncException
-                    ? error.getMessage() : "Could not complete portfolio sync.";
+                failure = syncFailure(error);
             }
             Uri destination = next;
             String message = failure;
@@ -560,9 +566,11 @@ final class SyncPage {
                 activity.portfolioSyncBusy = false;
                 if (activity.isFinishing() || activity.isDestroyed()) return;
                 if (message != null) {
-                    if (notify) activity.toast(message);
+                    activity.showPortfolioSyncStatus(message);
+                    if (notify && !activity.tab.equals("Portfolio sync")) activity.toast(message);
                     return;
                 }
+                activity.showPortfolioSyncStatus(destination == null ? "" : "Approve in your browser, then return here.");
                 if (destination != null) {
                     try {
                         activity.startActivity(new Intent(Intent.ACTION_VIEW, destination));
@@ -574,6 +582,16 @@ final class SyncPage {
                 }
             });
         });
+    }
+
+    private String syncFailure(Exception error) {
+        if (error instanceof PortfolioSync.SyncException) return error.getMessage();
+        if (error instanceof javax.net.ssl.SSLException) return "Secure connection to the sync server failed.";
+        if (error instanceof java.net.SocketTimeoutException) return "The sync server did not respond in time.";
+        if (error instanceof java.net.UnknownHostException || error instanceof java.net.ConnectException) {
+            return "The app could not reach the sync server.";
+        }
+        return "Could not complete portfolio sync.";
     }
 
     private interface Task {

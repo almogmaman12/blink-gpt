@@ -53,12 +53,15 @@ final class PortfolioSync {
 
     Uri beginLink() throws Exception {
         synchronized (LOCK) {
-            byte[] bytes = new byte[32];
-            new SecureRandom().nextBytes(bytes);
-            String verifier = encode(bytes);
-            if (!storage.edit().putString("pairing", seal("pairing", verifier))
-                .putLong("pairingSince", System.currentTimeMillis()).commit()) {
-                throw new IOException("Could not store the pairing request.");
+            String verifier = pendingLink() ? get("pairing") : null;
+            if (verifier == null) {
+                byte[] bytes = new byte[32];
+                new SecureRandom().nextBytes(bytes);
+                verifier = encode(bytes);
+                if (!storage.edit().putString("pairing", seal("pairing", verifier))
+                    .putLong("pairingSince", System.currentTimeMillis()).commit()) {
+                    throw new IOException("Could not store the pairing request.");
+                }
             }
             String challenge = encode(MessageDigest.getInstance("SHA-256")
                 .digest(verifier.getBytes(StandardCharsets.UTF_8)));

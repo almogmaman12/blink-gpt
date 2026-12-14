@@ -17,5 +17,7 @@ done
 for screen in Home Portfolio Insights Settings; do
   grep -q "content-desc=\"$screen\"" /tmp/blink-signed.xml
 done
-adb shell dumpsys package "$package" | grep 'versionName=2.0.0'
+version=$(sed -n "s/^[[:space:]]*versionName '\([^']*\)'/\1/p" app/build.gradle)
+test -n "$version"
+adb shell dumpsys package "$package" | grep -F "versionName=$version"
 adb install -r "$apk"

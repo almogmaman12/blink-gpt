@@ -222,6 +222,14 @@ final class Hebrew {
   words.put("Link your Blink GPT account","קישור חשבון Blink GPT");
   words.put("Link account","קישור חשבון");
   words.put("Finish linking","השלמת הקישור");
+  words.put("Reopen approval page","פתיחה מחדש של דף האישור");
+  words.put("Checking sync…","בודק את החיבור…");
+  words.put("Approve in your browser, then return here.","אשר את הקישור בדפדפן ואז חזור לכאן.");
+  words.put("Link approval is pending, or the session expired.","הקישור ממתין לאישור או שפג תוקף החיבור.");
+  words.put("Secure connection to the sync server failed.","החיבור המאובטח לשרת הסנכרון נכשל.");
+  words.put("The sync server did not respond in time.","שרת הסנכרון לא הגיב בזמן.");
+  words.put("The app could not reach the sync server.","האפליקציה לא הצליחה להתחבר לשרת הסנכרון.");
+  words.put("Could not complete portfolio sync.","לא ניתן היה להשלים את סנכרון התיק.");
   words.put("Relink account","קישור מחדש");
   words.put("Last sync","סנכרון אחרון");
   words.put("Sync now","סנכרן עכשיו");

@@ -25,6 +25,7 @@ public class PortfolioSyncDeviceTest {
             assertEquals("https", approval.getScheme());
             assertEquals("blink-gpt-2.finenova7.chatgpt.site", approval.getHost());
             assertEquals("/link", approval.getPath());
+            assertEquals(approval, sync.beginLink());
             String challenge = approval.getQueryParameter("challenge");
             assertNotNull(challenge);
             assertEquals(43, challenge.length());

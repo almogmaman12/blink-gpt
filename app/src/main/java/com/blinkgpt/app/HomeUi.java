@@ -137,7 +137,7 @@ final class HomeUi {
  void position(LinearLayout parent,JSONObject p,JSONObject q){
   LinearLayout l=row(parent);String ticker=p.optString("symbol","?");
   TextView avatar=a.text(ticker.substring(0,Math.min(2,ticker.length())),14,ACCENT,true);avatar.setGravity(Gravity.CENTER);avatar.setBackground(a.shape(0xff263d3b,13));l.addView(avatar,new LinearLayout.LayoutParams(a.dp(42),a.dp(42)));
-  LinearLayout center=a.column();center.setPaddingRelative(a.dp(10),0,a.dp(8),0);l.addView(center,new LinearLayout.LayoutParams(0,-2,1));center.addView(a.text(ticker,16,FG,true));center.addView(a.text(p.optString("quantity","—")+" "+a.local("shares"),12,MUTED,false));
+  LinearLayout center=a.column();center.setPaddingRelative(a.dp(10),0,a.dp(8),0);l.addView(center,new LinearLayout.LayoutParams(0,-2,1));center.addView(a.text(ticker,16,FG,true));if(!p.isNull("quantity"))center.addView(a.text(p.optString("quantity")+" "+a.local("shares"),12,MUTED,false));else center.addView(a.text("Quantity not recorded",12,MUTED,false));
   double value=q==null?p.optDouble("value",Double.NaN):q.optDouble("estimatedValue",Double.NaN);String cc=q==null?p.optString("currency"):q.optString("currency");LinearLayout end=a.column();end.setGravity(Gravity.END);l.addView(end);
   TextView price=a.text(Double.isFinite(value)?cc+" "+money(value):"—",15,FG,true);price.setTextDirection(View.TEXT_DIRECTION_LTR);end.addView(price);if(Double.isFinite(value))end.addView(a.text(q==null?a.local("Recorded value"):a.local("Market estimate"),11,MUTED,false));
  }

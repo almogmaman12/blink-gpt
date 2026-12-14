@@ -129,7 +129,7 @@ try {
     expectedRevision: 2, operation: "holdings.replace", payload: {
       asOf: "2026-01-01", source: "Synthetic snapshot", holdings: [
         { symbol: "VTI", currency: "USD", quantity: "1", value: "0.1" },
-        { symbol: "VXUS", currency: "USD", quantity: "1", value: "0.2" },
+        { symbol: "VXUS", currency: "USD", quantity: null, value: "0.2" },
       ],
     },
   });
@@ -143,6 +143,7 @@ try {
   assert.deepEqual(concentration.currencies[0].positions.map(row => [row.symbol, row.basisPoints]),
     [["VXUS", 6667], ["VTI", 3333]]);
   assert.equal((await tool("get_portfolio_data_quality")).holdingsWithoutCost, 2);
+  assert.equal((await tool("get_portfolio_data_quality")).holdingsWithoutQuantity, 1);
 
   const workspace = await tool("propose_portfolio_update", {
     expectedRevision: 3, operation: "workspace.replace", payload: {

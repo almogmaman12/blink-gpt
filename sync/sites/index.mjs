@@ -143,7 +143,7 @@ const portfolioTools = [
   },
   {
     name: "propose_portfolio_update",
-    description: "Stage an owner-reviewed update. Returns a private approval page. Read the latest revision before proposing. Review all holdings before replacing their snapshot.",
+    description: "Stage an owner-reviewed update. Returns a private approval page. Read the latest revision before proposing. For holdings.replace include asOf (YYYY-MM-DD), source, and every holding with symbol, currency, quantity and value as decimal strings (null when not visible), and cost as decimal string or null. At least quantity or recorded value is required. Never infer missing quantities or transactions.",
     inputSchema: {
       type: "object", additionalProperties: false, required: ["expectedRevision", "operation", "payload"],
       properties: {
@@ -335,6 +335,7 @@ function portfolioOutput(name, state, args) {
       holdingsWithoutCurrency: positions.filter(row => row.currency === "UNKNOWN").length,
       holdingsWithoutValue: positions.filter(row => row.value == null).length,
       holdingsWithoutCost: positions.filter(row => row.cost == null).length,
+      holdingsWithoutQuantity: positions.filter(row => row.quantity == null).length,
       transactionsWithoutAmount: transactions.filter(row => row.amount == null).length,
       transactionsWithoutCurrency: transactions.filter(row => row.currency === "UNKNOWN").length };
   }
@@ -371,7 +372,11 @@ async function relayCall(env, subject, path, body) {
   }
   if (!response.ok) {
     console.error("Blink relay returned HTTP", response.status);
-    throw Object.assign(new Error("Relay request rejected"), { status: response.status });
+    // Only expose fixed validation/conflict messages; never forward arbitrary upstream content.
+    const safeMessages = new Set(["Unknown or invalid fields", "Expected decimal string", "Invalid text", "Unsupported currency", "Invalid symbol", "Invalid date", "Invalid list", "Duplicate position", "Holding requires a quantity or recorded value", "Trade needs symbol and quantity", "Invalid transaction type", "Conflicting transaction reference", "Portfolio changed. Refresh the proposal.", "Revision conflict; refresh and review", "Too many pending proposals", "Unsupported portfolio operation"]);
+    let detail = "";
+    try { const body = await response.json(); if (safeMessages.has(body?.error)) detail = body.error; } catch {}
+    throw Object.assign(new Error(detail || "Relay request rejected (HTTP " + response.status + ")"), { status: response.status });
   }
   return response.json();
 }
@@ -518,7 +523,7 @@ async function rpc(request, env, subject) {
 }
 
 function errorMessage(cause) {
-  return cause.status === 400 || cause.status === 409 ? cause.message : "Synchronization unavailable";
+  return [400, 409, 429].includes(cause.status) ? cause.message : "Synchronization unavailable";
 }
 
 async function pairingKey(secret) {

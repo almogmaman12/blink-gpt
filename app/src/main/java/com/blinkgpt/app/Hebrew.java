@@ -393,6 +393,7 @@ final class Hebrew {
   words.put("Encrypted backups, security, notifications and app updates","גיבויים מוצפנים, אבטחה, התראות ועדכונים");
   words.put("Estimated gain / loss","רווח / הפסד משוער");
   words.put("After deposits and credits · not a rate of return","בניכוי הפקדות וזיכויים · לא תשואה באחוזים");
+  words.put("Quantity not recorded","כמות לא מתועדת");
  }
  static String text(String s){return words.getOrDefault(s,s);}
 }

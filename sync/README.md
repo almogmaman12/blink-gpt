@@ -1,0 +1,25 @@
+# Blink GPT 2.0 — shared sync prototype
+
+Status: **source-only prototype, not a deployed or authenticated service**. The existing Android app remains unchanged. No personal data, credentials, production database or brokerage access are included.
+
+## One backend, two clients
+Use the same durable user-scoped record for the canonical private Sites MCP plugin and Android HTTPS API. The source in core.mjs is a storage-independent domain model. MemoryTestStore is exclusively for tests; do not expose it or deploy it as persistent storage.
+
+### Required feasibility gate
+1. In ChatGPT Work with Sites, read the current Sites MCP server guidance and create a private test Site. Let Sites provision its canonical plugin; do not create a second plugin.
+2. Verify a persistent transactional database is available. Check whether external Android HTTPS clients are supported, with a documented secure user authentication mechanism. If not, stop and report the limitation; do not publish private data or invent authentication.
+3. Derive the internal principal (subject, client, scopes) exclusively from verified server-side authentication. Never accept these fields, user IDs, or confirmation claims from request bodies. Map the same authenticated owner across both clients using a documented account-linking flow. Android should use system-browser OAuth authorization code with PKCE if supported, or an equally secure documented mechanism; store credentials in Android Keystore-backed storage. No embedded shared secrets.
+4. Wire authenticated read and write adapters to readRecord/applyRecord. Durable database operations must be atomic under a transaction/row lock or compare-and-swap revision, including receipts and audit metadata. Deny cross-user access, limit request size/rate, support token expiry/revocation, use HTTPS only, and keep private data out of logs. No public data endpoints.
+5. MCP writes require explicit approval of a preview in trusted UI or a trusted host confirmation mechanism; if unavailable, leave MCP read-only. Do not mistake a model-supplied confirmation flag for trusted approval. Android import/plan writes likewise require user review. Keep imported report originals private; do not retain unless necessary and approved.
+
+## Proposed contract (not yet exposed)
+- GET /api/v1/portfolio -> blink-gpt.sync.v1, revision, holdings, transactions, analyses, plan. User scoped. Paginate before production.
+- POST /api/v1/changes -> idempotencyKey, expectedRevision, operation, payload; returns revision and operation. 409 on stale revision or conflicting transaction reference. Retry the exact request with same key only after a network failure. Refresh and review conflicts.
+- MCP get_portfolio -> authenticated read; import_transactions, replace_holdings, save_analysis, update_investment_plan -> same mutation path with trusted approval. No trading operations.
+- Use decimal strings for amounts and quantities, basis points for allocation. Separate USD and ILS. UNKNOWN is allowed for unresolved imports; never convert or sum silently. Holdings snapshots and transaction ledger are distinct. AI analysis is unverified and cannot mutate holdings.
+- Import adapter must map existing Android schema, verify currency and normalize stable per-row references (including occurrence count) before upload. Do not upload raw account numbers. Stage and preview before merging. Preserve original Android backup until verified migration.
+
+## Verify
+Run `node sync/roundtrip.test.mjs` from repository root. Tests exercise the exact same domain functions through two simulated clients, replay, stale revisions, duplicate/conflicting rows, tenant isolation, read-only access, analysis isolation, invalid payloads and plan updates. These tests do NOT establish real network, identity, persistent storage, or device connectivity.
+
+Live acceptance: ChatGPT saves synthetic snapshot -> Android retrieves it; Android imports synthetic transaction -> ChatGPT retrieves it; restart backend and app -> both see records; expired/revoked credential and other owner denied; concurrent edits conflict; no sensitive logs; clear synthetic records. Only after these pass migrate real data and begin Compose dashboard. No new paid services or branches.

@@ -150,7 +150,7 @@ public class MainActivity extends Activity {
  void requestQuotes(boolean force){
   if(!marketEnabled()||quoteBusy||isFinishing()||isDestroyed())return;
   Set<String> symbols=quoteSymbols();if(symbols.isEmpty())return;
-  long now=System.currentTimeMillis();if(!force&&now-lastAttempt<300000&&symbols.stream().allMatch(sym->quotes.optJSONObject(sym)!=null))return;
+  long now=System.currentTimeMillis();if(!force&&now-lastAttempt<300000)return;
   List<String> todo=new ArrayList<>();for(String s:symbols){JSONObject q=quotes.optJSONObject(s);if(force||q==null||!Market.fresh(q,now))todo.add(s);}
   if(todo.isEmpty())return;
   if(todo.size()>25)todo=new ArrayList<>(todo.subList(0,25));

@@ -391,6 +391,8 @@ final class Hebrew {
   words.put("Add new records","הוספת נתונים");
   words.put("Hide financial information on screen","הסתרת מידע פיננסי במסך");
   words.put("Encrypted backups, security, notifications and app updates","גיבויים מוצפנים, אבטחה, התראות ועדכונים");
+  words.put("Estimated gain / loss","רווח / הפסד משוער");
+  words.put("After deposits and credits · not a rate of return","בניכוי הפקדות וזיכויים · לא תשואה באחוזים");
  }
  static String text(String s){return words.getOrDefault(s,s);}
 }

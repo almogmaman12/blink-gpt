@@ -362,6 +362,35 @@ final class Hebrew {
   words.put("Partial market estimate","הערכת שווי חלקית");
   words.put("Market prices unavailable","מחירי השוק אינם זמינים");
   words.put("Estimate only · excludes cash · quotes may be delayed","הערכה בלבד · ללא מזומן · ייתכן עיכוב במחירים");
+  words.put("Portfolio value","שווי התיק");
+  words.put("Estimated portfolio value","שווי תיק משוער");
+  words.put("Partial portfolio estimate","שווי תיק משוער חלקי");
+  words.put("Securities value","שווי ניירות ערך");
+  words.put("Partial securities value","שווי ניירות ערך חלקי");
+  words.put("Latest reported cash","מזומן אחרון שדווח");
+  words.put("Latest cash","יתרת מזומן אחרונה");
+  words.put("Includes latest reported cash","כולל יתרת המזומן האחרונה");
+  words.put("Cash not included","לא כולל מזומן");
+  words.put("Personal net deposits","הפקדות נטו");
+  words.put("Credits received","זיכויים שהתקבלו");
+  words.put("Change after deposits and credits","שינוי בניכוי הפקדות וזיכויים");
+  words.put("Estimated change · not a rate of return","שינוי משוער, לא תשואה באחוזים");
+  words.put("Prices as of","מחירים נכון ל־");
+  words.put("As of","נכון ל־");
+  words.put("Based on saved trades and available prices","לפי העסקאות והמחירים הזמינים");
+  words.put("Some positions have no matching valuation","לחלק מההחזקות אין מחיר מתאים");
+  words.put("No valuation available","אין שווי זמין");
+  words.put("Estimated holding gain / loss","רווח / הפסד משוער בהחזקה");
+  words.put("Recorded value","שווי מתועד");
+  words.put("View your saved contribution plan","הצגת תוכנית ההפקדות שלך");
+  words.put("Preserved local data only","נתונים מקומיים בלבד");
+  words.put("Install the latest signed version","התקנת הגרסה החתומה האחרונה");
+  words.put("Transactions","עסקאות");
+  words.put("Review new records before syncing","בדיקת נתונים חדשים לפני סנכרון");
+  words.put("Search your saved transactions","חיפוש בהיסטוריית העסקאות");
+  words.put("Add new records","הוספת נתונים");
+  words.put("Hide financial information on screen","הסתרת מידע פיננסי במסך");
+  words.put("Encrypted backups, security, notifications and app updates","גיבויים מוצפנים, אבטחה, התראות ועדכונים");
  }
  static String text(String s){return words.getOrDefault(s,s);}
 }

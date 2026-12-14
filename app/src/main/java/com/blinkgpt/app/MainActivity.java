@@ -86,7 +86,7 @@ public class MainActivity extends Activity {
   else if(name.equals("Tools"))new AdvancedPage(this).screen();
   else if(name.startsWith("Tool:"))new AdvancedPage(this).detail(name.substring(5));
   else if(name.equals("Import"))imports();
-  else if(name.equals("Export")){exports();new ToolsPage(this).ai();}
+  else if(name.equals("Export")){exports();if(!new SyncPage(this).linked())new ToolsPage(this).ai();}
   else if(name.equals("Plan")){if(new SyncPage(this).linked()){CloudDashboard dashboard=new CloudDashboard(this);dashboard.status();dashboard.plan(false);}else new ToolsPage(this).plan();}
   else if(name.equals("Advanced settings"))new ToolsPage(this).settings();
   else if(name.equals("Research"))new ToolsPage(this).research();
@@ -150,7 +150,7 @@ public class MainActivity extends Activity {
  void requestQuotes(boolean force){
   if(!marketEnabled()||quoteBusy||isFinishing()||isDestroyed())return;
   Set<String> symbols=quoteSymbols();if(symbols.isEmpty())return;
-  long now=System.currentTimeMillis();if(!force&&now-lastAttempt<300000)return;
+  long now=System.currentTimeMillis();if(!force&&now-lastAttempt<300000&&symbols.stream().allMatch(sym->quotes.optJSONObject(sym)!=null))return;
   List<String> todo=new ArrayList<>();for(String s:symbols){JSONObject q=quotes.optJSONObject(s);if(force||q==null||!Market.fresh(q,now))todo.add(s);}
   if(todo.isEmpty())return;
   if(todo.size()>25)todo=new ArrayList<>(todo.subList(0,25));
@@ -249,8 +249,8 @@ public class MainActivity extends Activity {
   label(d,"Excel and generic CSV column mapping remain available in the report picker. Original files are not uploaded automatically.",12,MUTED,false);
  }
  void exports(){
-  LinearLayout c=card(root);label(c,"ChatGPT export",21,FG,true);label(c,"Send confirmed portfolio data with dates, original currencies and transaction history. Review before sharing.",14,MUTED,false);
-  button(c,"Copy report",()->copy(report()));button(c,"Share report",()->shareText(report()));button(c,"Save JSON backup",()->{exportPending=data.toString();Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/json").putExtra(Intent.EXTRA_TITLE,"blink-gpt-portfolio.json").addCategory(Intent.CATEGORY_OPENABLE);startActivityForResult(i,SAVE);});
+  LinearLayout c=card(root);label(c,"Local backup and export",21,FG,true);label(c,"Preserved local data only",14,MUTED,false);
+  if(!new SyncPage(this).linked()){button(c,"Copy report",()->copy(report()));button(c,"Share report",()->shareText(report()));}button(c,"Save JSON backup",()->{exportPending=data.toString();Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/json").putExtra(Intent.EXTRA_TITLE,"blink-gpt-portfolio.json").addCategory(Intent.CATEGORY_OPENABLE);startActivityForResult(i,SAVE);});
   button(c,"Import JSON backup",()->pick("application/json",PICK_DOC,false));
   button(root,"Clear all local portfolio data",()->new AlertDialog.Builder(this).setTitle(local("Delete local data?")).setMessage(local("This removes confirmed holdings and transactions from this device.")).setNegativeButton(local("Cancel"),null).setPositiveButton(local("Delete"),(d,w)->{data=new JSONObject();save();getPreferences(0).edit().remove("history").remove("plan").remove("excluded").remove("quotes").remove("returnLedger").remove("splits").remove("priceAlerts").remove("backgroundAlerts").apply();quotes=new JSONObject();AlertWorker.schedule(this,false);screen("Portfolio");}).show());
  }

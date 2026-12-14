@@ -35,6 +35,8 @@ const portfolioReads = {
   get_portfolio_overview: "Read portfolio revision, source, dates and record counts.",
   get_portfolio_holdings: "Read the latest confirmed holdings snapshot without estimating missing prices.",
   get_portfolio_transactions: "Read up to 100 saved transaction rows, with offset pagination.",
+  get_portfolio_history: "Read dated holdings valuation snapshots by currency. Values exclude unrecorded cash and do not represent investment returns.",
+  get_investor_workspace: "Read the saved investor profile, watchlist, calendar, goals and journal.",
   get_portfolio_data_quality: "Check missing currencies, prices, costs and transaction amounts.",
   get_portfolio_cash_activity: "Summarize saved cash activity, reported taxes, dividends and fees by currency and type.",
   get_investment_plan: "Read the current saved monthly investment plan.",
@@ -55,7 +57,7 @@ const portfolioTools = [
       type: "object", additionalProperties: false, required: ["expectedRevision", "operation", "payload"],
       properties: {
         expectedRevision: { type: "integer", minimum: 0 },
-        operation: { enum: ["holdings.replace", "transactions.import", "analysis.save", "plan.replace"] },
+        operation: { enum: ["holdings.replace", "transactions.import", "analysis.save", "plan.replace", "workspace.replace"] },
         payload: { type: "object", description: "A Blink sync operation payload. Use decimal strings and preserve currencies and sources." },
       },
     },
@@ -120,6 +122,8 @@ function cashActivity(transactions) {
 function portfolioOutput(name, state, args) {
   const { revision, holdings, transactions, analyses, plan } = state;
   if (name === "get_portfolio_holdings") return { revision, holdings };
+  if (name === "get_investor_workspace") return { revision, workspace: state.workspace ?? null };
+  if (name === "get_portfolio_history") return { revision, snapshots: state.holdingsHistory ?? [] };
   if (name === "get_portfolio_data_quality") {
     const positions = holdings?.holdings ?? [];
     return { revision, missingSnapshot: holdings === null,
@@ -213,8 +217,8 @@ async function writeFixture(db, principal) {
 async function rpc(request, env, subject) {
   const db = env.DB;
   const useRelay = !!env.BLINK_RELAY_ORIGIN && !!env.BLINK_SITE_KEY;
-  const availableTools = useRelay ? [...tools, ...relayTools] : [...tools];
-  if (portfolioEnabled(env)) availableTools.push(...portfolioTools);
+  const availableTools = portfolioEnabled(env) ? portfolioTools
+    : useRelay ? [...tools, ...relayTools] : tools;
   const length = Number(request.headers.get("Content-Length"));
   if (length > 196608) return json({ error: "Request too large" }, 413);
   let input;
@@ -366,7 +370,7 @@ ${proposal && !proposal.applied ? `<p>${escape(proposal.request.operation)} · R
     "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'; form-action 'self'" } });
 }
 
-function page(state) {
+function page(state, production = false) {
   const chatgpt = state.transactions.some(row => row.reference === "synthetic-chatgpt");
   return new Response(`<!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -378,9 +382,10 @@ h1{font-size:clamp(2.4rem,9vw,4rem);letter-spacing:-.06em;margin:0}
 section{background:#182527;border:1px solid #33494a;border-radius:1.25rem;padding:1.5rem;margin-top:2rem}
 p{line-height:1.55}
 </style>
-<main><h1>Blink GPT 2.0</h1><p>Private synchronization test using synthetic data.</p>
+<main><h1>Blink GPT 2.0</h1>
+<p>${production ? "Your private portfolio workspace" : "Private synchronization test using synthetic data."}</p>
 <section><strong>Portfolio revision ${state.revision}</strong>
-<p>${state.transactions.length} synthetic transactions. ChatGPT fixture ${chatgpt ? "received" : "pending"}.</p>
+<p>${production ? `${state.holdings?.holdings.length ?? 0} holdings · ${state.transactions.length} transactions · ${state.analyses.length} saved analyses` : `${state.transactions.length} synthetic transactions. ChatGPT fixture ${chatgpt ? "received" : "pending"}.`}</p>
 </section></main></html>`, {
     headers: { ...headers, "Content-Type": "text/html; charset=utf-8",
       "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; form-action 'none'" },
@@ -431,6 +436,9 @@ export default {
           await relayCall(env, subject, "/site/v2/approve-proposal", { id });
           return reviewPage(id);
         }
+      }
+      if (request.method === "GET" && url.pathname === "/" && portfolioEnabled(env)) {
+        return page(await relayCall(env, subject, "/site/v2/portfolio"), true);
       }
       if (request.method === "GET" && ["/", "/api/v1/portfolio"].includes(url.pathname)) {
         const state = env.BLINK_RELAY_ORIGIN && env.BLINK_SITE_KEY

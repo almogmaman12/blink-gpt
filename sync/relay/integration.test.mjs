@@ -114,6 +114,34 @@ try {
   assert.equal((await device("/portfolio", undefined, refresh.body.token)).body.revision, 2);
   assert.equal((await device("/revoke", {}, refresh.body.token)).status, 200);
   assert.equal((await device("/refresh", { refreshToken: refresh.body.refreshToken })).status, 401);
+  assert.equal((await tool("get_portfolio_cash_activity")).groups[0].amount, "1");
+  const holdingsUpdate = await tool("propose_portfolio_update", {
+    expectedRevision: 2, operation: "holdings.replace", payload: {
+      asOf: "2026-01-01", source: "Synthetic snapshot", holdings: [
+        { symbol: "VTI", currency: "USD", quantity: "1", value: "0.1" },
+        { symbol: "VXUS", currency: "USD", quantity: "1", value: "0.2" },
+      ],
+    },
+  });
+  const holdingsUrl = "/review?id=" + holdingsUpdate.id;
+  assert.equal((await siteCall(holdingsUrl, "owner", {
+    method: "POST", body: await approval(holdingsUrl, "owner"),
+  })).status, 200);
+  assert.equal((await tool("get_portfolio_history")).snapshots[0].totals.USD, "0.3");
+  assert.equal((await tool("get_portfolio_data_quality")).holdingsWithoutCost, 2);
+
+  const workspace = await tool("propose_portfolio_update", {
+    expectedRevision: 3, operation: "workspace.replace", payload: {
+      profile: { baseCurrency: "ILS" }, watchlist: ["VTI", "VTI"],
+      calendar: [{ date: "2026-01-02", title: "Synthetic review", source: "Test" }],
+    },
+  });
+  const workspaceUrl = "/review?id=" + workspace.id;
+  assert.equal((await siteCall(workspaceUrl, "owner", {
+    method: "POST", body: await approval(workspaceUrl, "owner"),
+  })).status, 200);
+  assert.deepEqual((await tool("get_investor_workspace")).workspace.watchlist, ["VTI"]);
+  assert.equal((await tool("get_investor_workspace", {}, "other")).workspace, null);
   console.log("Sites + relay integration passed: approvals, both directions, tenant isolation, restart, refresh and revocation");
 } finally {
   globalThis.fetch = originalFetch;

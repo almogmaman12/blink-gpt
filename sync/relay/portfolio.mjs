@@ -63,7 +63,7 @@ export async function commitPortfolio(db, principal, request) {
   return result;
 }
 
-const proposalOperations = new Set(["holdings.replace", "transactions.import", "analysis.save", "plan.replace"]);
+const proposalOperations = new Set(["holdings.replace", "transactions.import", "analysis.save", "plan.replace", "workspace.replace"]);
 
 export async function proposePortfolio(db, principal, input, now) {
   if (!proposalOperations.has(input.operation)) fail(400, "Unsupported portfolio operation");

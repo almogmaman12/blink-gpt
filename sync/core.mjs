@@ -28,10 +28,44 @@ function validate(kind,input){
  if(kind==="analysis.save"){
   exact(input,["id","asOf","summary","findings","risks","actions","sources","basedOnRevision"]);const result={id:string(input.id,100),asOf:date(input.asOf),summary:string(input.summary,30000),basedOnRevision:input.basedOnRevision,reviewStatus:"unverified AI output"};if(!Number.isSafeInteger(result.basedOnRevision)||result.basedOnRevision<0)fail(400,"Invalid analysis revision");for(const k of ["findings","risks","actions","sources"])result[k]=list(input[k]??[],100).map(s=>string(s,5000));return result;
  }
+ if(kind==="workspace.replace"){
+  exact(input,["profile","watchlist","calendar","goals","journal"]);
+  const profile=input.profile??{};exact(profile,["baseCurrency","horizon","riskPreference"]);
+  const rated={baseCurrency:currency(profile.baseCurrency??"USD"),
+   horizon:profile.horizon==null?null:string(profile.horizon,200),
+   riskPreference:profile.riskPreference==null?null:string(profile.riskPreference,200)};
+  const watchlist=[...new Set(list(input.watchlist??[],100).map(ticker))];
+  const calendar=list(input.calendar??[],100).map(event=>{
+   exact(event,["date","title","source"]);return {date:date(event.date),title:string(event.title),source:string(event.source,500)};
+  });
+  const goals=list(input.goals??[],50).map(goal=>{
+   exact(goal,["title","currency","targetAmount","targetDate"]);return {title:string(goal.title),currency:currency(goal.currency),targetAmount:decimal(goal.targetAmount),targetDate:goal.targetDate==null?null:date(goal.targetDate)};
+  });
+  const journal=list(input.journal??[],100).map(entry=>{
+   exact(entry,["date","text"]);return {date:date(entry.date),text:string(entry.text,2000)};
+  });
+  return {profile:rated,watchlist,calendar,goals,journal};
+ }
  if(kind==="plan.replace"){
   exact(input,["currency","monthlyBudget","targets","excluded"]);const seen=new Set();let sum=0;const targets=list(input.targets,100).map(t=>{exact(t,["symbol","basisPoints"]);const symbol=ticker(t.symbol);if(seen.has(symbol)||!Number.isInteger(t.basisPoints)||t.basisPoints<0||t.basisPoints>10000)fail(400,"Invalid allocation");seen.add(symbol);sum+=t.basisPoints;return {symbol,basisPoints:t.basisPoints};});if(targets.length&&sum!==10000)fail(400,"Allocation must sum to 10000 basis points");return {currency:currency(input.currency),monthlyBudget:decimal(input.monthlyBudget),targets,excluded:[...new Set(list(input.excluded??[],100).map(ticker))]};
  }
  fail(400,"Unsupported operation");
+}
+
+function summarizeSnapshot(snapshot){
+ const totals=new Map();
+ let missing=0;
+ for(const row of snapshot.holdings){
+  if(row.currency==="UNKNOWN"||row.value==null){missing++;continue;}
+  const [whole,fraction=""]=row.value.split(".");
+  const amount=BigInt(whole)*1_000_000_000_000n+BigInt(fraction.padEnd(12,"0"));
+  totals.set(row.currency,(totals.get(row.currency)??0n)+amount);
+ }
+ return {asOf:snapshot.asOf,source:snapshot.source,missing,
+  totals:Object.fromEntries([...totals].map(([currency,total])=>{
+   const digits=total.toString().padStart(13,"0"),fraction=digits.slice(-12).replace(/0+$/,"");
+   return [currency,digits.slice(0,-12)+(fraction?"."+fraction:"")];
+  }))};
 }
 
 function empty(){return {schema:"blink-gpt.sync.v1",revision:0,holdings:null,transactions:[],analyses:[],plan:null};}
@@ -52,12 +86,20 @@ function applyRecord(record,p,request,now){
  if(request.expectedRevision!==original.state.revision)fail(409,"Revision conflict; refresh and review");
  const out=clone(original),state=out.state;
  switch(request.operation){
- case "holdings.replace":state.holdings=payload;break;
+ case "holdings.replace":{
+  const history=state.holdingsHistory??[];
+  if(state.holdings&&!history.some(snapshot=>snapshot.asOf===state.holdings.asOf))history.push(summarizeSnapshot(state.holdings));
+  state.holdings=payload;
+  state.holdingsHistory=[...history.filter(snapshot=>snapshot.asOf!==payload.asOf),summarizeSnapshot(payload)]
+   .sort((a,b)=>a.asOf.localeCompare(b.asOf)).slice(-120);
+  break;
+ }
  case "transactions.import":{
   const refs=new Map(state.transactions.map(t=>[t.reference,stable(t)]));for(const t of payload.transactions){if(refs.has(t.reference)){if(refs.get(t.reference)!==stable(t))fail(409,"Conflicting transaction reference");continue;}state.transactions.push(t);refs.set(t.reference,stable(t));}break;
  }
  case "analysis.save":if(payload.basedOnRevision>state.revision)fail(400,"Analysis refers to future revision");if(state.analyses.some(a=>a.id===payload.id))fail(409,"Analysis ID exists");state.analyses.push(payload);break;
  case "plan.replace":state.plan=payload;break;
+ case "workspace.replace":state.workspace=payload;break;
  }
  state.revision++;const result={revision:state.revision,operation:request.operation};out.receipts[key]={fingerprint,result};out.audit.push({revision:state.revision,operation:request.operation,client:p.client,at:now});return {record:out,result:clone(result)};
 }

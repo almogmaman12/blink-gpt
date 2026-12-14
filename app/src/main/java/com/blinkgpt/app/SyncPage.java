@@ -6,6 +6,7 @@ import android.net.Uri;
 import android.widget.LinearLayout;
 import java.math.BigDecimal;
 import java.text.DateFormat;
+import java.time.LocalDate;
 import java.util.Date;
 import java.util.Set;
 import org.json.JSONArray;
@@ -70,6 +71,7 @@ final class SyncPage {
         if (snapshot == null) return;
         LinearLayout card = activity.card(activity.root);
         label(card, "Shared portfolio", true);
+        showHistory(card, snapshot.optJSONArray("holdingsHistory"));
         JSONObject holdings = snapshot.optJSONObject("holdings");
         JSONArray rows = holdings == null ? null : holdings.optJSONArray("holdings");
         for (int i = 0; rows != null && i < rows.length(); i++) {
@@ -83,6 +85,70 @@ final class SyncPage {
         JSONObject plan = snapshot.optJSONObject("plan");
         if (plan != null) label(card, activity.local("Monthly investment plan") + " · " +
             plan.optString("currency") + " " + plan.optString("monthlyBudget"), false);
+    }
+
+    private void showHistory(LinearLayout card, JSONArray history) {
+        if (history == null || history.length() == 0) return;
+        JSONObject latest = history.optJSONObject(history.length() - 1);
+        if (latest == null) return;
+        final LocalDate asOf;
+        try {
+            asOf = LocalDate.parse(latest.optString("asOf"));
+        } catch (java.time.format.DateTimeParseException error) {
+            return;
+        }
+        label(card, "Recorded securities value", true);
+        LinearLayout ranges = new LinearLayout(activity);
+        card.addView(ranges);
+        LinearLayout chart = activity.column();
+        card.addView(chart);
+        String[] labels = {"1D", "1W", "1M", "1Y", "All"};
+        long[] days = {1, 7, 30, 365, Long.MAX_VALUE};
+        for (int i = 0; i < labels.length; i++) {
+            final long range = days[i];
+            android.widget.Button button = new android.widget.Button(activity, null,
+                android.R.attr.borderlessButtonStyle);
+            button.setText(activity.local(labels[i]));
+            button.setTextColor(MainActivity.ACCENT);
+            button.setAllCaps(false);
+            button.setPadding(0, 0, 0, 0);
+            ranges.addView(button, new LinearLayout.LayoutParams(0, activity.dp(48), 1));
+            button.setOnClickListener(view -> {
+                for (int index = 0; index < ranges.getChildCount(); index++) ranges.getChildAt(index).setSelected(false);
+                view.setSelected(true);
+                renderHistory(chart, history, range == Long.MAX_VALUE ? "" : asOf.minusDays(range).toString());
+            });
+        }
+        ranges.getChildAt(labels.length - 1).performClick();
+    }
+
+    private void renderHistory(LinearLayout chart, JSONArray history, String firstDate) {
+        chart.removeAllViews();
+        for (String currency : new String[]{"USD", "ILS"}) {
+            JSONArray values = new JSONArray();
+            String first = "";
+            String last = "";
+            String value = "";
+            for (int i = 0; i < history.length(); i++) {
+                JSONObject row = history.optJSONObject(i);
+                if (row == null || row.optInt("missing") != 0) continue;
+                String date = row.optString("asOf");
+                JSONObject totals = row.optJSONObject("totals");
+                if (date.compareTo(firstDate) < 0 || totals == null || totals.isNull(currency)) continue;
+                if (first.isEmpty()) first = date;
+                last = date;
+                value = totals.optString(currency);
+                values.put(new JSONObject(java.util.Collections.singletonMap("value", value)));
+            }
+            if (values.length() == 0) continue;
+            label(chart, currency + " " + value + " · " + last, false);
+            if (values.length() > 1) {
+                chart.addView(new HomeUi.Sparkline(activity, values),
+                    new LinearLayout.LayoutParams(-1, activity.dp(96)));
+                label(chart, first + " – " + last, false);
+            }
+        }
+        if (chart.getChildCount() == 0) label(chart, "No complete snapshots in this range.", false);
     }
 
     void showAnalyses() {

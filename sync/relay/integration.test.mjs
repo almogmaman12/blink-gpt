@@ -75,6 +75,9 @@ try {
   const form = await approval(linkUrl, "owner");
   assert.equal((await siteCall(linkUrl, "other", { method: "POST", body: form })).status, 403);
   assert.equal((await siteCall(linkUrl, "owner", { method: "POST", body: form })).status, 200);
+  const duplicateApproval = await siteCall(linkUrl, "owner", { method: "POST", body: form });
+  assert.equal(duplicateApproval.status, 409);
+  assert.match(await duplicateApproval.text(), /Start a new link/);
   const linked = await device("/exchange", { verifier });
   assert.equal(linked.status, 200);
   assert.equal((await device("/exchange", { verifier })).status, 401);

@@ -495,17 +495,23 @@ async function validatePairingProof(request, secret, subject, challenge) {
     pairingMessage(subject, challenge, expires));
 }
 
-function pairingPage(challenge, expires, proof, production = false) {
-  const accepted = challenge === null;
+function pairingPage(challenge, expires, proof, production = false, conflict = false) {
+  const accepted = challenge === null && !conflict;
   const target = production ? "/link" : "/pair-test";
-  const title = production ? "Link this Blink GPT device?" : "Approve this synthetic device test?";
+  const title = conflict ? "This approval link has already been used"
+    : production ? "Link this Blink GPT device?" : "Approve this synthetic device test?";
+  const detail = conflict
+    ? "Return to Blink GPT and select Start a new link to generate a fresh approval."
+    : accepted
+      ? production ? "Return to Blink GPT and select Finish linking." : "Return to Blink GPT to finish the test."
+      : production ? "Only approve a link you started from your Blink GPT device." : "Only approve a test you started from your Blink GPT device.";
   return new Response(`<!doctype html><html lang="en"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Blink GPT device test</title>
+<title>Blink GPT device approval</title>
 <main><h1>${accepted ? (production ? "Device linked" : "Device test approved") : title}</h1>
-<p>${accepted ? "Return to Blink GPT to finish the test." : "Only approve a test you started from your Blink GPT device."}</p>
-${accepted ? "" : `<form method="post" action="${target}?challenge=${challenge}"><input type="hidden" name="expires" value="${expires}"><input type="hidden" name="proof" value="${proof}"><button type="submit">${production ? "Link device" : "Approve synthetic test"}</button></form>`}
-</main></html>`, { headers: { ...headers, "Content-Type": "text/html; charset=utf-8",
+<p>${detail}</p>
+${accepted || conflict ? "" : `<form method="post" action="${target}?challenge=${challenge}"><input type="hidden" name="expires" value="${expires}"><input type="hidden" name="proof" value="${proof}"><button type="submit">${production ? "Link device" : "Approve synthetic test"}</button></form>`}
+</main></html>`, { status: conflict ? 409 : 200, headers: { ...headers, "Content-Type": "text/html; charset=utf-8",
     "Referrer-Policy": "no-referrer",
     "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'; form-action 'self'" } });
 }
@@ -571,7 +577,12 @@ export default {
           if (!await validatePairingProof(request, env.BLINK_SITE_KEY, subject, production ? "link:" + challenge : challenge)) {
             return json({ error: "Approval expired or invalid. Reopen the approval link." }, 403);
           }
-          await relayCall(env, subject, production ? "/site/v2/approve-device" : "/site/approve", { challenge });
+          try {
+            await relayCall(env, subject, production ? "/site/v2/approve-device" : "/site/approve", { challenge });
+          } catch (cause) {
+            if (cause.status === 409) return pairingPage(null, null, null, production, true);
+            throw cause;
+          }
           return pairingPage(null, null, null, production);
         }
       }

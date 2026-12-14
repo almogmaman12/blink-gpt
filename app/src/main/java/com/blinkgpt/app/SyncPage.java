@@ -54,6 +54,7 @@ final class SyncPage {
                 () -> run(true, sync::beginLink));
             if (sync.pendingLink()) {
                 activity.button(card, "Finish linking", () -> run(true, this::finishAndSync));
+                activity.button(card, "Start a new link", () -> run(true, sync::restartLink));
             }
         } else {
             activity.button(card, "Relink account", () -> run(true, sync::beginLink));

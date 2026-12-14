@@ -69,6 +69,15 @@ final class PortfolioSync {
         }
     }
 
+    Uri restartLink() throws Exception {
+        synchronized (LOCK) {
+            if (!storage.edit().remove("pairing").remove("pairingSince").commit()) {
+                throw new IOException("Could not reset the pairing request.");
+            }
+            return beginLink();
+        }
+    }
+
     void finishLink() throws Exception {
         synchronized (LOCK) {
             String verifier = pendingLink() ? get("pairing") : null;

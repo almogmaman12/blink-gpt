@@ -222,6 +222,7 @@ final class Hebrew {
   words.put("Link your Blink GPT account","קישור חשבון Blink GPT");
   words.put("Link account","קישור חשבון");
   words.put("Finish linking","השלמת הקישור");
+  words.put("Start a new link","התחלת קישור חדש");
   words.put("Reopen approval page","פתיחה מחדש של דף האישור");
   words.put("Checking sync…","בודק את החיבור…");
   words.put("Approve in your browser, then return here.","אשר את הקישור בדפדפן ואז חזור לכאן.");

@@ -90,13 +90,31 @@ async function verifySyntheticSync(env) {
     await device("approve-proposal", { id: transaction.id }, lease.token);
     const received = await service("portfolio");
     assert(received.revision === 2 && received.transactions[0]?.reference === "synthetic-round-trip");
+    // Exercise the same production proposal validator while keeping all writes isolated.
+    const holding = { symbol: "TEST", currency: "USD", quantity: null, value: "12.34", cost: null };
+    const holdingsPayload = { asOf: "2026-01-01", source: "Synthetic value-only import", holdings: [holding] };
+    try {
+      await service("propose", { expectedRevision: received.revision, operation: "holdings.replace",
+        payload: { ...holdingsPayload, holdings: [{ ...holding, value: null }] } });
+      throw new Error("Relay accepted a holding with neither recorded value nor quantity.");
+    } catch (cause) {
+      if (cause.status !== 400 || cause.message !== "Holding requires a quantity or recorded value") {
+        throw Object.assign(new Error("The relay did not return the expected value-only holdings validation error."), { status: 400 });
+      }
+    }
+    const snapshot = await service("propose", { expectedRevision: received.revision, operation: "holdings.replace", payload: holdingsPayload });
+    await service("approve-proposal", { id: snapshot.id });
+    const imported = await device("portfolio", undefined, lease.token);
+    assert(imported.revision === received.revision + 1 && imported.holdings?.holdings[0]?.value === "12.34" &&
+      imported.holdings?.holdings[0]?.quantity === null && imported.transactions[0]?.reference === "synthetic-round-trip" &&
+      imported.plan?.monthlyBudget === "1");
     const renewed = await device("refresh", { refreshToken: lease.refreshToken });
     await device("portfolio", undefined, lease.token, 401);
     await device("refresh", { refreshToken: lease.refreshToken }, null, 401);
     await device("revoke", {}, renewed.token);
     await device("portfolio", undefined, renewed.token, 401);
-    return { verified: true, directions: ["Sites to device", "device to Sites"], finalRevision: received.revision,
-      checked: ["unauthorized access", "single-use pairing", "review gating", "token rotation", "revocation"] };
+    return { verified: true, directions: ["Sites to device", "device to Sites"], finalRevision: imported.revision,
+      checked: ["unauthorized access", "single-use pairing", "review gating", "value-only holdings", "safe validation errors", "existing records preserved", "token rotation", "revocation"] };
   } finally {
     await service("clear-synthetic-check", {});
   }

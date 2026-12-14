@@ -11,7 +11,7 @@ public class PortfolioWidget extends AppWidgetProvider {
   SharedPreferences p=c.getSharedPreferences("MainActivity",0);
   RemoteViews v=new RemoteViews(c.getPackageName(),R.layout.portfolio_widget);
   String subtitle="Open portfolio";
-  if(p.getBoolean("widgetDetails",false)&&!p.getBoolean("deviceLock",false)){
+  if(p.getBoolean("widgetDetails",false)&&!p.getBoolean("deviceLock",false)&&!p.getBoolean("privacyMode",false)){
    try{JSONObject o=new JSONObject(p.getString("portfolio","{}"));JSONArray holdings=o.optJSONArray("holdings"),tx=o.optJSONArray("transactions");subtitle=(holdings==null?0:holdings.length())+" holdings • "+(tx==null?0:tx.length())+" transactions";}catch(Exception ignored){}
   }
   v.setTextViewText(R.id.widget_subtitle,subtitle);

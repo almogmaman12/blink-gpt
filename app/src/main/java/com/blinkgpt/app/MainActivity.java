@@ -43,7 +43,7 @@ public class MainActivity extends Activity {
   portfolioSyncHandler.removeCallbacks(pollPortfolio);
   super.onPause();
  }
- @Override public void onCreate(Bundle b){super.onCreate(b);getWindow().setStatusBarColor(BG);getWindow().setNavigationBarColor(BG);data=load();loadQuotes();if(getPreferences(0).getBoolean("secureWindow",false))getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);if(getPreferences(0).getBoolean("deviceLock",false)){authenticateLaunch();}else{screen("Home");handle(getIntent());}}
+ @Override public void onCreate(Bundle b){super.onCreate(b);getWindow().setStatusBarColor(BG);getWindow().setNavigationBarColor(BG);data=load();loadQuotes();if(getPreferences(0).getBoolean("secureWindow",false)||getPreferences(0).getBoolean("privacyMode",false))getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);if(getPreferences(0).getBoolean("deviceLock",false)){authenticateLaunch();}else{screen("Home");handle(getIntent());}}
  @Override protected void onNewIntent(Intent i){super.onNewIntent(i);setIntent(i);if(root!=null)handle(i);}
  JSONObject load(){try{return new JSONObject(getPreferences(0).getString("portfolio","{}"));}catch(Exception e){return new JSONObject();}}
  JSONArray arr(String name){JSONArray a=data.optJSONArray(name);return a==null?new JSONArray():a;}
@@ -60,6 +60,13 @@ public class MainActivity extends Activity {
 
  void screen(String name){
   int priorScroll=name.equals(tab)&&pageScroll!=null?pageScroll.getScrollY():0;tab=name;HomeUi ui=new HomeUi(this);ui.shell(name);
+  if(getPreferences(0).getBoolean("privacyMode",false)){
+   LinearLayout privacy=card(root);
+   label(privacy,"Portfolio hidden",22,FG,true);
+   label(privacy,"Privacy mode is on",14,MUTED,false);
+   button(privacy,"Show portfolio",()->setPrivacyMode(false));
+   return;
+  }
   if(name.equals("Home")){requestQuotes(false);ui.home();}
   else if(name.equals("Portfolio")){requestQuotes(false);ui.portfolioOverview();}
   else if(name.equals("Insights"))ui.insights();
@@ -80,6 +87,16 @@ public class MainActivity extends Activity {
    button(root,"Export",()->screen("Export"));
   }
   if(priorScroll>0){ScrollView current=pageScroll;current.post(()->current.scrollTo(0,priorScroll));}
+ }
+ void setPrivacyMode(boolean enabled){
+  getPreferences(0).edit().putBoolean("privacyMode",enabled).apply();
+  if(enabled||getPreferences(0).getBoolean("secureWindow",false)){
+   getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+  }else{
+   getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
+  }
+  PortfolioWidget.update(this);
+  screen(tab);
  }
  @Override public void onBackPressed(){
   if(tab.startsWith("Tool:"))screen("Tools");

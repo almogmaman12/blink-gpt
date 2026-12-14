@@ -72,6 +72,15 @@ async function siteRequest(request, env, path, now) {
   }
   if (path.startsWith("/site/v2/")) {
     if (env.BLINK_PORTFOLIO_ENABLED !== "true") return json({ error: "Not found" }, 404);
+    if (path === "/site/v2/clear-synthetic-check" && request.method === "POST") {
+      if (!/^blink-check:[0-9a-f-]{36}$/.test(subject)) return json({ error: "Access denied" }, 403);
+      await env.DB.batch([
+        bind(env.DB, "DELETE FROM portfolio_devices WHERE subject = ?", subject),
+        bind(env.DB, "DELETE FROM portfolio_proposals WHERE subject = ?", subject),
+        bind(env.DB, "DELETE FROM portfolios WHERE subject = ?", subject),
+      ]);
+      return json({ cleared: true });
+    }
     const principal = { subject, client: "chatgpt", scopes: ["portfolio:read"] };
     if (path === "/site/v2/portfolio" && request.method === "GET") return json(await portfolioSnapshot(env.DB, principal));
     if (path === "/site/v2/approve-device" && request.method === "POST") {

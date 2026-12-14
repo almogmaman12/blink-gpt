@@ -27,3 +27,15 @@ jobs:
         with:
           name: Blink-GPT-debug
           path: app/build/outputs/apk/debug/app-debug.apk
+      - name: Check release build and signing configuration
+        env:
+          BLINK_HAS_SIGNING: ${{ secrets.BLINK_RELEASE_KEYSTORE_B64 != '' && secrets.BLINK_RELEASE_KEYSTORE_PASSWORD != '' && secrets.BLINK_RELEASE_KEY_ALIAS != '' && secrets.BLINK_RELEASE_KEY_PASSWORD != '' }}
+        run: |
+          gradle --no-daemon :app:assembleRelease
+          if [[ "$BLINK_HAS_SIGNING" == "true" ]]; then
+            echo "Release signing credentials are configured." >> "$GITHUB_STEP_SUMMARY"
+            echo "Release signing credentials are configured."
+          else
+            echo "Release signing credentials are missing." >> "$GITHUB_STEP_SUMMARY"
+            echo "Release signing credentials are missing."
+          fi

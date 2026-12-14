@@ -67,6 +67,47 @@ final class SyncPage {
         }
     }
 
+    void showHome() {
+        JSONObject snapshot = sync.cachedPortfolio();
+        if (snapshot == null || snapshot.isNull("holdings")) return;
+        JSONObject holdings = snapshot.optJSONObject("holdings");
+        JSONArray rows = holdings == null ? null : holdings.optJSONArray("holdings");
+        if (rows == null || rows.length() == 0) return;
+        java.util.Map<String, BigDecimal> totals = new java.util.TreeMap<>();
+        int missing = 0;
+        for (int i = 0; i < rows.length(); i++) {
+            JSONObject position = rows.optJSONObject(i);
+            if (position == null) continue;
+            BigDecimal value = decimal(position, "value");
+            String currency = position.optString("currency");
+            if (value == null || !currency.equals("USD") && !currency.equals("ILS")) {
+                missing++;
+                continue;
+            }
+            totals.merge(currency, value, BigDecimal::add);
+        }
+        LinearLayout card = activity.card(activity.root);
+        label(card, missing == 0 ? "Shared snapshot" : "Partial shared snapshot", true);
+        for (var entry : totals.entrySet()) {
+            activity.label(card, entry.getKey() + " " + money(entry.getValue()), 27, MainActivity.ACCENT, true);
+        }
+        if (totals.isEmpty()) label(card, "No confirmed valuation yet", false);
+        label(card, holdings.optString("asOf") + " · " + holdings.optString("source"), false);
+        activity.button(card, "View shared portfolio", () -> activity.screen("Portfolio"));
+    }
+
+    private static BigDecimal decimal(JSONObject object, String field) {
+        try {
+            return object.isNull(field) ? null : new BigDecimal(object.optString(field));
+        } catch (NumberFormatException error) {
+            return null;
+        }
+    }
+
+    private static String money(BigDecimal value) {
+        return value.setScale(2, java.math.RoundingMode.HALF_EVEN).toPlainString();
+    }
+
     void showPortfolio() {
         JSONObject snapshot = sync.cachedPortfolio();
         if (snapshot == null) return;
@@ -78,8 +119,18 @@ final class SyncPage {
         for (int i = 0; rows != null && i < rows.length(); i++) {
             JSONObject row = rows.optJSONObject(i);
             if (row == null) continue;
-            String value = row.isNull("value") ? "—" : row.optString("currency") + " " + row.optString("value");
-            label(card, row.optString("symbol") + " · " + value, false);
+            BigDecimal value = decimal(row, "value");
+            BigDecimal cost = decimal(row, "cost");
+            String currency = row.optString("currency");
+            boolean knownCurrency = currency.equals("USD") || currency.equals("ILS");
+            label(card, row.optString("symbol") + " · " +
+                (value == null || !knownCurrency ? "—" : currency + " " + money(value)), true);
+            if (value != null && cost != null && knownCurrency) {
+                BigDecimal change = value.subtract(cost);
+                int color = change.signum() >= 0 ? MainActivity.ACCENT : 0xffffb4ac;
+                activity.label(card, activity.local("Snapshot gain / loss") + " · " + currency + " " +
+                    (change.signum() > 0 ? "+" : "") + money(change), 13, color, false);
+            }
         }
         JSONArray transactions = snapshot.optJSONArray("transactions");
         if (transactions != null) label(card, activity.local("Transactions") + " " + transactions.length(), false);
@@ -450,7 +501,7 @@ final class SyncPage {
                     } catch (android.content.ActivityNotFoundException error) {
                         activity.toast("Open a browser to continue.");
                     }
-                } else if (shouldRender && java.util.Arrays.asList("Portfolio sync", "Migration preview", "Portfolio", "Insights", "Plan").contains(activity.tab)) {
+                } else if (shouldRender && java.util.Arrays.asList("Home", "Portfolio sync", "Migration preview", "Portfolio", "Insights", "Plan").contains(activity.tab)) {
                     activity.screen(activity.tab);
                 }
             });

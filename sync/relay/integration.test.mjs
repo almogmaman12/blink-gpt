@@ -14,7 +14,8 @@ const env = {
   BLINK_SITE_KEY: randomBytes(32).toString("base64url"),
   BLINK_RELAY_ORIGIN: "https://relay.example",
   BLINK_PORTFOLIO_ENABLED: "true",
-  DB: { prepare(sql) {
+  BLINK_LIVE_CHECK_ENABLED: "true",
+  DB: { batch: async statements => Promise.all(statements.map(statement => statement.run())), prepare(sql) {
     return { bind(...args) {
       return {
         first: async () => db.prepare(sql).get(...args),
@@ -157,6 +158,11 @@ try {
   assert.equal(funds.disclosedOverlapBasisPoints, 3000);
   assert.equal(funds.completeCoverage, false);
   assert.equal((await tool("get_portfolio_performance")).investmentReturn, null);
+  assert.equal((await tool("verify_synthetic_sync")).verified, true);
+  for (const table of ["portfolios", "portfolio_proposals", "portfolio_devices"]) {
+    assert.equal(db.prepare("SELECT count(*) AS rows FROM " + table + " WHERE subject LIKE 'blink-check:%'").get().rows, 0);
+  }
+  assert.equal((await tool("get_portfolio_overview")).revision, 4);
   console.log("Sites + relay integration passed: approvals, both directions, tenant isolation, restart, refresh and revocation");
 } finally {
   globalThis.fetch = originalFetch;

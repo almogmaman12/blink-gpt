@@ -209,6 +209,14 @@ final class Hebrew {
   words.put("Diagnostics","אבחון עצמי");
   words.put("Home","בית");
   words.put("Insights","תובנות");
+  words.put("Shared snapshot","תמונת מצב משותפת");
+  words.put("Partial shared snapshot","תמונת מצב משותפת חלקית");
+  words.put("View shared portfolio","הצגת התיק המשותף");
+  words.put("Snapshot gain / loss","רווח או הפסד לפי תמונת המצב");
+  words.put("Hide portfolio","הסתרת התיק");
+  words.put("Show portfolio","הצגת התיק");
+  words.put("Portfolio hidden","התיק מוסתר");
+  words.put("Privacy mode is on","מצב פרטיות פעיל");
   words.put("Portfolio sync","סנכרון תיק השקעות");
   words.put("Account linked","החשבון מקושר");
   words.put("Link your Blink GPT account","קישור חשבון Blink GPT");

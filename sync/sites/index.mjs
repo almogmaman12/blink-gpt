@@ -45,6 +45,62 @@ const portfolioReads = {
 };
 const paginationSchema = { offset: { type: "integer", minimum: 0 }, limit: { type: "integer", minimum: 1, maximum: 100 } };
 const paginatedTools = new Set(["get_portfolio_transactions", "get_saved_analyses"]);
+const liveCheckTool = {
+  name: "verify_synthetic_sync",
+  description: "Run a live HTTPS sync check against an isolated synthetic workspace. Use only when the owner asks to verify synchronization. It never reads or writes the owner's portfolio.",
+  inputSchema: { type: "object", properties: {}, additionalProperties: false },
+};
+
+async function verifySyntheticSync(env) {
+  const subject = "blink-check:" + crypto.randomUUID();
+  const encode = bytes => btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  const verifier = encode(crypto.getRandomValues(new Uint8Array(32)));
+  const challenge = encode(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier))));
+  const service = (endpoint, body) => relayCall(env, subject, "/site/v2/" + endpoint, body);
+  const device = async (endpoint, body, token, expected = 200) => {
+    const response = await fetch(new URL("/device/v2/" + endpoint, env.BLINK_RELAY_ORIGIN), {
+      method: body === undefined ? "GET" : "POST",
+      headers: { "Content-Type": "application/json", ...(token ? { Authorization: "Bearer " + token } : {}) },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      redirect: "manual", signal: AbortSignal.timeout(10000),
+    });
+    if (response.status !== expected) throw new Error("Unexpected synthetic device response");
+    return response.json();
+  };
+  const assert = value => {
+    if (!value) throw new Error("Synthetic synchronization did not match the expected record");
+  };
+  try {
+    await device("portfolio", undefined, null, 401);
+    await device("exchange", { verifier }, null, 401);
+    await service("approve-device", { challenge });
+    const lease = await device("exchange", { verifier });
+    await device("exchange", { verifier }, null, 401);
+    const plan = await service("propose", { expectedRevision: 0, operation: "plan.replace", payload: {
+      currency: "USD", monthlyBudget: "1", targets: [{ symbol: "TEST", basisPoints: 10000 }],
+    } });
+    assert((await device("portfolio", undefined, lease.token)).plan === null);
+    assert((await device("proposals", undefined, lease.token)).proposals[0]?.id === plan.id);
+    await device("approve-proposal", { id: plan.id }, lease.token);
+    assert((await device("portfolio", undefined, lease.token)).plan?.monthlyBudget === "1");
+    const transaction = await device("propose", { expectedRevision: 1, operation: "transactions.import", payload: {
+      transactions: [{ reference: "synthetic-round-trip", date: "2026-01-01", type: "deposit", amount: "1", currency: "USD" }],
+    } }, lease.token);
+    await device("approve-proposal", { id: transaction.id }, lease.token);
+    const received = await service("portfolio");
+    assert(received.revision === 2 && received.transactions[0]?.reference === "synthetic-round-trip");
+    const renewed = await device("refresh", { refreshToken: lease.refreshToken });
+    await device("portfolio", undefined, lease.token, 401);
+    await device("refresh", { refreshToken: lease.refreshToken }, null, 401);
+    await device("revoke", {}, renewed.token);
+    await device("portfolio", undefined, renewed.token, 401);
+    return { verified: true, directions: ["Sites to device", "device to Sites"], finalRevision: received.revision,
+      checked: ["unauthorized access", "single-use pairing", "review gating", "token rotation", "revocation"] };
+  } finally {
+    await service("clear-synthetic-check", {});
+  }
+}
+
 const portfolioTools = [
   ...Object.entries(portfolioReads).map(([name, description]) => ({
     name, description, inputSchema: {
@@ -291,7 +347,7 @@ async function writeFixture(db, principal) {
 async function rpc(request, env, subject) {
   const db = env.DB;
   const useRelay = !!env.BLINK_RELAY_ORIGIN && !!env.BLINK_SITE_KEY;
-  const availableTools = portfolioEnabled(env) ? portfolioTools
+  const availableTools = portfolioEnabled(env) ? (env.BLINK_LIVE_CHECK_ENABLED === "true" ? [...portfolioTools, liveCheckTool] : portfolioTools)
     : useRelay ? [...tools, ...relayTools] : tools;
   const length = Number(request.headers.get("Content-Length"));
   if (length > 196608) return json({ error: "Request too large" }, 413);
@@ -344,7 +400,9 @@ async function rpc(request, env, subject) {
   const principal = { subject, client: "chatgpt", scopes: ["portfolio:read", "portfolio:write"] };
   try {
     let state;
-    if (portfolioEnabled(env) && fundComparison) {
+    if (name === liveCheckTool.name) {
+      state = await verifySyntheticSync(env);
+    } else if (portfolioEnabled(env) && fundComparison) {
       state = compareFunds(args);
     } else if (portfolioEnabled(env) && proposal) {
       state = await relayCall(env, subject, "/site/v2/propose", args);

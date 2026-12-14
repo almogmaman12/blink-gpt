@@ -143,6 +143,7 @@ final class ToolsPage {
  }
 
  void settings(){
+  a.button(a.root,"Hide portfolio",()->a.setPrivacyMode(true));
   a.button(a.root,"Portfolio sync",()->a.screen("Portfolio sync"));
   a.button(a.root,"Migration preview",()->a.screen("Migration preview"));
   LinearLayout c=a.card(a.root);a.label(c,"Privacy, backup & updates",21,FG,true);

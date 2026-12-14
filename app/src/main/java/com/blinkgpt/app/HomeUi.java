@@ -56,6 +56,7 @@ final class HomeUi {
  }
  String money(double x){return String.format(Locale.US,"%,.2f",x);}
  void home(){
+  new SyncPage(a).showHome();
   JSONArray positions=a.marketPositions(),values=a.marketEnabled()?a.marketValuations():new JSONArray();int warnings=a.positionWarnings;
   TreeMap<String,Double> totals=new TreeMap<>();int priced=0;long oldest=Long.MAX_VALUE;
   for(int i=0;i<values.length();i++){JSONObject v=values.optJSONObject(i);if(v==null)continue;double amount=v.optDouble("estimatedValue",Double.NaN);String cc=v.optString("currency");if(!Double.isFinite(amount)||cc.isEmpty())continue;totals.merge(cc,amount,Double::sum);priced++;oldest=Math.min(oldest,v.optLong("quoteTime",0));}

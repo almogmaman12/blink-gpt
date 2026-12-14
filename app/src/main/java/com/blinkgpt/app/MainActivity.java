@@ -28,9 +28,20 @@ public class MainActivity extends Activity {
  final ExecutorService io=Executors.newSingleThreadExecutor();
  boolean busy=false;
  boolean portfolioSyncBusy=false;
+ private final android.os.Handler portfolioSyncHandler=new android.os.Handler(android.os.Looper.getMainLooper());
+ private final Runnable pollPortfolio=new Runnable(){
+  @Override public void run(){
+   if(root!=null)new SyncPage(MainActivity.this).refreshOnResume();
+   portfolioSyncHandler.postDelayed(this,45000);
+  }
+ };
  @Override protected void onResume(){
   super.onResume();
-  if(root!=null)new SyncPage(this).refreshOnResume();
+  portfolioSyncHandler.post(pollPortfolio);
+ }
+ @Override protected void onPause(){
+  portfolioSyncHandler.removeCallbacks(pollPortfolio);
+  super.onPause();
  }
  @Override public void onCreate(Bundle b){super.onCreate(b);getWindow().setStatusBarColor(BG);getWindow().setNavigationBarColor(BG);data=load();loadQuotes();if(getPreferences(0).getBoolean("secureWindow",false))getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);if(getPreferences(0).getBoolean("deviceLock",false)){authenticateLaunch();}else{screen("Home");handle(getIntent());}}
  @Override protected void onNewIntent(Intent i){super.onNewIntent(i);setIntent(i);if(root!=null)handle(i);}

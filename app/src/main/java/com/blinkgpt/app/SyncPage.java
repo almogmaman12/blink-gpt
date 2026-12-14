@@ -58,7 +58,7 @@ final class SyncPage {
     }
 
     void refreshOnResume() {
-        if (sync.pendingLink() || linked() && System.currentTimeMillis() - sync.lastSyncMillis() > 60000) {
+        if (sync.pendingLink() || linked() && System.currentTimeMillis() - sync.lastSyncMillis() >= 44000) {
             run(false, () -> {
                 if (sync.pendingLink()) return finishAndSync();
                 sync.refreshPortfolio();
@@ -416,10 +416,16 @@ final class SyncPage {
         activity.label(card, message, heading ? 18 : 14, heading ? MainActivity.FG : MainActivity.MUTED, heading);
     }
 
+    private int cachedRevision() {
+        JSONObject snapshot = sync.cachedPortfolio();
+        return snapshot == null ? -1 : snapshot.optInt("revision", -1);
+    }
+
     private void run(boolean notify, Task task) {
         if (activity.portfolioSyncBusy) return;
         activity.portfolioSyncBusy = true;
         activity.io.execute(() -> {
+            int before = notify ? -1 : cachedRevision();
             Uri next = null;
             String failure = null;
             try {
@@ -430,6 +436,7 @@ final class SyncPage {
             }
             Uri destination = next;
             String message = failure;
+            boolean shouldRender = notify || before != cachedRevision();
             activity.runOnUiThread(() -> {
                 activity.portfolioSyncBusy = false;
                 if (activity.isFinishing() || activity.isDestroyed()) return;
@@ -443,7 +450,7 @@ final class SyncPage {
                     } catch (android.content.ActivityNotFoundException error) {
                         activity.toast("Open a browser to continue.");
                     }
-                } else if (java.util.Arrays.asList("Portfolio sync", "Migration preview", "Portfolio", "Insights", "Plan").contains(activity.tab)) {
+                } else if (shouldRender && java.util.Arrays.asList("Portfolio sync", "Migration preview", "Portfolio", "Insights", "Plan").contains(activity.tab)) {
                     activity.screen(activity.tab);
                 }
             });

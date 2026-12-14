@@ -42,7 +42,9 @@ final class PortfolioSync {
     }
 
     boolean pendingLink() {
-        return storage.contains("pairing");
+        long started = storage.getLong("pairingSince", 0);
+        long age = System.currentTimeMillis() - started;
+        return storage.contains("pairing") && age >= 0 && age < 10 * 60 * 1000;
     }
 
     long lastSyncMillis() {
@@ -54,7 +56,10 @@ final class PortfolioSync {
             byte[] bytes = new byte[32];
             new SecureRandom().nextBytes(bytes);
             String verifier = encode(bytes);
-            put("pairing", verifier);
+            if (!storage.edit().putString("pairing", seal("pairing", verifier))
+                .putLong("pairingSince", System.currentTimeMillis()).commit()) {
+                throw new IOException("Could not store the pairing request.");
+            }
             String challenge = encode(MessageDigest.getInstance("SHA-256")
                 .digest(verifier.getBytes(StandardCharsets.UTF_8)));
             return Uri.parse(SITE + "/link?challenge=" + challenge);
@@ -63,12 +68,12 @@ final class PortfolioSync {
 
     void finishLink() throws Exception {
         synchronized (LOCK) {
-            String verifier = get("pairing");
+            String verifier = pendingLink() ? get("pairing") : null;
             if (verifier == null) throw new IOException("Start linking first.");
             JSONObject credentials = call("/exchange", new JSONObject().put("verifier", verifier), null);
             // Never show the previous account's cache after a newly approved link.
             String sealed = seal("session", credentials.toString());
-            if (!storage.edit().putString("session", sealed).remove("pairing")
+            if (!storage.edit().putString("session", sealed).remove("pairing").remove("pairingSince")
                 .remove("portfolio").remove("cachedAt").commit()) {
                 throw new IOException("Could not store the linked session.");
             }

@@ -98,13 +98,30 @@ final class PortfolioSync {
         }
     }
 
-    Uri propose(String operation, JSONObject payload, int reviewedRevision) throws Exception {
+    String propose(String operation, JSONObject payload, int reviewedRevision) throws Exception {
         synchronized (LOCK) {
             JSONObject proposal = authorized("/propose", new JSONObject().put("operation", operation)
                 .put("expectedRevision", reviewedRevision).put("payload", payload));
-            String id = proposal.getString("id");
-            if (!id.matches("[0-9a-f-]{36}")) throw new IOException("Invalid proposal receipt.");
-            return Uri.parse(SITE + "/review?id=" + id);
+            return proposal.getString("id");
+        }
+    }
+
+    JSONObject pendingProposals() throws Exception {
+        synchronized (LOCK) {
+            return authorized("/proposals", null);
+        }
+    }
+
+    JSONObject proposal(String id) throws Exception {
+        synchronized (LOCK) {
+            return authorized("/proposal", new JSONObject().put("id", id));
+        }
+    }
+
+    void approveProposal(String id) throws Exception {
+        synchronized (LOCK) {
+            authorized("/approve-proposal", new JSONObject().put("id", id));
+            refreshPortfolio();
         }
     }
 

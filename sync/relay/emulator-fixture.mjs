@@ -16,6 +16,7 @@ const env = {
     return { bind(...args) {
       return {
         first: async () => db.prepare(sql).get(...args),
+        all: async () => ({ results: db.prepare(sql).all(...args) }),
         run: async () => ({ meta: db.prepare(sql).run(...args) }),
       };
     } };

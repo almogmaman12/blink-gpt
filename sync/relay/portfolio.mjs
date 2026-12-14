@@ -87,6 +87,17 @@ export async function proposePortfolio(db, principal, input, now) {
   return { id, operation: request.operation, expectedRevision: request.expectedRevision, expiresAt: now + 900 };
 }
 
+export async function listProposals(db, subject, now) {
+  const result = await db.prepare(
+    "SELECT id, request, expires FROM portfolio_proposals " +
+    "WHERE subject = ? AND expires > ? AND applied = 0 ORDER BY expires DESC LIMIT 20",
+  ).bind(subject, now).all();
+  return result.results.map(row => {
+    const request = JSON.parse(row.request);
+    return { id: row.id, operation: request.operation, expectedRevision: request.expectedRevision, expiresAt: row.expires };
+  });
+}
+
 export async function loadProposal(db, subject, id, now) {
   if (typeof id !== "string" || !/^[0-9a-f-]{36}$/.test(id)) fail(400, "Invalid proposal");
   const row = await db.prepare("SELECT request, applied FROM portfolio_proposals WHERE id=? AND subject=? AND expires>?")

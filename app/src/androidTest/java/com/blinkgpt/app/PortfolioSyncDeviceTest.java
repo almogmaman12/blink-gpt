@@ -67,14 +67,19 @@ public class PortfolioSyncDeviceTest {
             JSONObject proposal = fixture("/fixture/tool", new JSONObject()
                 .put("name", "propose_portfolio_update").put("args", args));
             assertTrue(client.refreshPortfolio().isNull("plan"));
-            fixture("/fixture/review", new JSONObject().put("id", proposal.getString("id")));
+            assertEquals(1, client.pendingProposals().getJSONArray("proposals").length());
+            String planId = proposal.getString("id");
+            assertEquals("plan.replace", client.proposal(planId).getJSONObject("request").getString("operation"));
+            client.approveProposal(planId);
+            assertEquals(0, client.pendingProposals().getJSONArray("proposals").length());
             assertEquals("100", client.refreshPortfolio().getJSONObject("plan").getString("monthlyBudget"));
 
             JSONObject payload = new JSONObject("""
                 {"transactions":[{"reference":"emulator-roundtrip","date":"2026-01-01",
                  "type":"deposit","amount":"5","currency":"USD"}]}""");
-            Uri review = client.propose("transactions.import", payload, 1);
-            fixture("/fixture/review", new JSONObject().put("id", review.getQueryParameter("id")));
+            String importId = client.propose("transactions.import", payload, 1);
+            assertEquals("transactions.import", client.proposal(importId).getJSONObject("request").getString("operation"));
+            client.approveProposal(importId);
             JSONObject result = fixture("/fixture/tool", new JSONObject()
                 .put("name", "get_portfolio_transactions").put("args", new JSONObject()));
             assertEquals("emulator-roundtrip", result.getJSONArray("items").getJSONObject(0).getString("reference"));

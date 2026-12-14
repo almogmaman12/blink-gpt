@@ -36,6 +36,7 @@ final class SyncPage {
                 sync.refreshPortfolio();
                 return null;
             }));
+            activity.button(card, "Review pending updates", this::pendingUpdates);
             activity.button(card, "Revoke this device", () -> new AlertDialog.Builder(activity)
                 .setTitle(activity.local("Revoke this device"))
                 .setMessage(activity.local("This removes this device's session and cached cloud records."))
@@ -152,6 +153,10 @@ final class SyncPage {
     }
 
     void showAnalyses() {
+        if (linked()) {
+            LinearLayout updates = activity.card(activity.root);
+            activity.button(updates, "Review pending updates", this::pendingUpdates);
+        }
         JSONObject snapshot = sync.cachedPortfolio();
         if (snapshot == null) return;
         JSONArray analyses = snapshot.optJSONArray("analyses");
@@ -209,7 +214,7 @@ final class SyncPage {
                 .setMessage(activity.local("Approving the proposal replaces the shared monthly plan."))
                 .setNegativeButton(activity.local("Cancel"), null)
                 .setPositiveButton(activity.local("Prepare review"), (dialog, button) ->
-                    run(true, () -> sync.propose("plan.replace", payload, revision))).show();
+                    prepareProposal("plan.replace", payload, revision)).show();
         } catch (Exception error) {
             activity.toast("Review the budget and use allocations of up to two decimal places.");
         }
@@ -234,9 +239,189 @@ final class SyncPage {
                 ? "This sends the holdings to a private review page. Approving replaces the shared holdings snapshot."
                 : "This sends the transactions to a private review page. Approving adds the transactions to the shared portfolio."))
             .setNegativeButton(activity.local("Cancel"), null)
-            .setPositiveButton(activity.local("Prepare review"), (dialog, button) -> run(true, () ->
-                sync.propose(holdings ? "holdings.replace" : "transactions.import",
-                    record, snapshot.getInt("revision")))).show();
+            .setPositiveButton(activity.local("Prepare review"), (dialog, button) -> prepareProposal(holdings ? "holdings.replace" : "transactions.import",
+                    record, snapshot.optInt("revision")))).show();
+    }
+
+    private void pendingUpdates() {
+        run(true, () -> {
+            JSONArray proposals = sync.pendingProposals().getJSONArray("proposals");
+            activity.runOnUiThread(() -> {
+                if (activity.isFinishing() || activity.isDestroyed()) return;
+                if (proposals.length() == 0) {
+                    activity.toast("No pending updates.");
+                    return;
+                }
+                String[] titles = new String[proposals.length()];
+                String[] ids = new String[proposals.length()];
+                for (int i = 0; i < titles.length; i++) {
+                    JSONObject proposal = proposals.optJSONObject(i);
+                    titles[i] = activity.local(operationTitle(proposal.optString("operation")));
+                    ids[i] = proposal.optString("id");
+                }
+                new AlertDialog.Builder(activity).setTitle(activity.local("Pending updates"))
+                    .setItems(titles, (dialog, selected) -> openProposal(ids[selected]))
+                    .setNegativeButton(activity.local("Cancel"), null).show();
+            });
+            return null;
+        });
+    }
+
+    private void prepareProposal(String operation, JSONObject payload, int revision) {
+        run(true, () -> {
+            String id = sync.propose(operation, payload, revision);
+            showProposal(id, sync.proposal(id));
+            return null;
+        });
+    }
+
+    private void openProposal(String id) {
+        run(true, () -> {
+            showProposal(id, sync.proposal(id));
+            return null;
+        });
+    }
+
+    private void showProposal(String id, JSONObject preview) throws Exception {
+        JSONObject request = preview.getJSONObject("request");
+        JSONObject payload = request.getJSONObject("payload");
+        String operation = request.getString("operation");
+        String content = proposalDetails(operation, payload);
+        activity.runOnUiThread(() -> {
+            if (activity.isFinishing() || activity.isDestroyed()) return;
+            AlertDialog.Builder dialog = new AlertDialog.Builder(activity)
+                .setTitle(activity.local(operationTitle(operation)))
+                .setMessage(content)
+                .setNegativeButton(activity.local("Cancel"), null);
+            if (!preview.optBoolean("applied")) {
+                dialog.setPositiveButton(activity.local("Approve this update"), (prompt, button) ->
+                    run(true, () -> {
+                        sync.approveProposal(id);
+                        activity.runOnUiThread(() -> activity.toast("Shared portfolio updated."));
+                        return null;
+                    }));
+            }
+            dialog.show();
+        });
+    }
+
+    private String operationTitle(String operation) {
+        return switch (operation) {
+            case "holdings.replace" -> "Replace shared holdings";
+            case "transactions.import" -> "Import shared transactions";
+            case "plan.replace" -> "Replace shared monthly plan";
+            case "analysis.save" -> "Save ChatGPT analysis";
+            case "workspace.replace" -> "Replace investor workspace";
+            default -> "Portfolio update";
+        };
+    }
+
+    private String proposalDetails(String operation, JSONObject payload) {
+        StringBuilder text = new StringBuilder();
+        if (operation.equals("holdings.replace")) {
+            text.append(activity.local("Snapshot date")).append(": ").append(payload.optString("asOf")).append('
+');
+            text.append(activity.local("Source")).append(": ").append(payload.optString("source")).append("
+
+");
+        } else if (operation.equals("plan.replace")) {
+            text.append(activity.local("Monthly investment plan")).append(": ")
+                .append(payload.optString("currency")).append(' ').append(payload.optString("monthlyBudget")).append("
+
+");
+            JSONArray excluded = payload.optJSONArray("excluded");
+            if (excluded != null) text.append(activity.local("Excluded tickers")).append(": ")
+                .append(arrayText(excluded)).append("
+
+");
+        } else if (operation.equals("analysis.save")) {
+            text.append(payload.optString("asOf")).append(" · ").append(activity.local("Unverified analysis")).append("
+
+");
+            text.append(payload.optString("summary")).append("
+
+");
+            for (String field : new String[]{"findings", "risks", "actions", "sources"}) {
+                JSONArray entries = payload.optJSONArray(field);
+                if (entries != null && entries.length() > 0) text.append(activity.local(field))
+                    .append(": ").append(arrayText(entries)).append("
+
+");
+            }
+            return text.toString();
+        }
+        String rowsKey = switch (operation) {
+            case "holdings.replace" -> "holdings";
+            case "transactions.import" -> "transactions";
+            case "plan.replace" -> "targets";
+            default -> null;
+        };
+        if (rowsKey == null) {
+            appendWorkspace(text, payload);
+            return text.toString();
+        }
+        JSONArray rows = payload.optJSONArray(rowsKey);
+        if (rows == null || rows.length() == 0) {
+            return text.append(activity.local("No rows.")).toString();
+        }
+        for (int i = 0; i < rows.length(); i++) {
+            JSONObject row = rows.optJSONObject(i);
+            if (row == null) continue;
+            text.append(i + 1).append(". ");
+            boolean first = true;
+            for (String key : new String[]{"date", "type", "symbol", "currency", "amount", "quantity",
+                "averagePrice", "fee", "cashBalance", "value", "cost", "basisPoints"}) {
+                if (row.isNull(key)) continue;
+                if (!first) text.append(" · ");
+                if (java.util.Arrays.asList("quantity", "averagePrice", "fee", "cashBalance", "value", "cost").contains(key)) {
+                    text.append(activity.local(key)).append(' ');
+                }
+                if (key.equals("basisPoints")) {
+                    text.append(BigDecimal.valueOf(row.optInt(key), 2).toPlainString()).append('%');
+                } else text.append(row.optString(key));
+                first = false;
+            }
+            text.append('
+');
+        }
+        return text.toString();
+    }
+
+    private void appendWorkspace(StringBuilder text, JSONObject payload) {
+        JSONObject profile = payload.optJSONObject("profile");
+        if (profile != null) for (String field : new String[]{"baseCurrency", "horizon", "riskPreference"}) {
+            if (!profile.isNull(field)) text.append(activity.local(field)).append(": ")
+                .append(profile.optString(field)).append('
+');
+        }
+        JSONArray watchlist = payload.optJSONArray("watchlist");
+        if (watchlist != null) text.append(activity.local("Watchlist")).append(": ").append(arrayText(watchlist)).append('
+');
+        for (String section : new String[]{"calendar", "goals", "journal"}) {
+            JSONArray rows = payload.optJSONArray(section);
+            if (rows == null || rows.length() == 0) continue;
+            text.append('
+').append(activity.local(section)).append('
+');
+            for (int i = 0; i < rows.length(); i++) {
+                JSONObject row = rows.optJSONObject(i);
+                if (row == null) continue;
+                for (String key : new String[]{"date", "title", "source", "currency", "targetAmount", "targetDate", "text"}) {
+                    if (!row.isNull(key)) text.append(row.optString(key)).append(' ');
+                }
+                text.append('
+');
+            }
+        }
+    }
+
+    private static String arrayText(JSONArray values) {
+        StringBuilder text = new StringBuilder();
+        for (int i = 0; i < values.length(); i++) {
+            if (i > 0) text.append(" · ");
+            text.append(values.optString(i));
+        }
+        return text.toString();
     }
 
     private Uri finishAndSync() throws Exception {

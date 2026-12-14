@@ -1,4 +1,4 @@
-import { approveProposal, bodyJson, loadProposal, portfolioSnapshot, proposePortfolio } from "./portfolio.mjs";
+import { approveProposal, bodyJson, listProposals, loadProposal, portfolioSnapshot, proposePortfolio } from "./portfolio.mjs";
 import { approvePortfolioDevice, authenticatePortfolioDevice, issuePortfolioCredentials,
   revokePortfolioDevice, revokePortfolioDevices } from "./sessions.mjs";
 import { readRecord } from "../core.mjs";
@@ -138,6 +138,15 @@ export default {
         }
         if (path === "/device/v2/propose" && request.method === "POST") {
           return json(await proposePortfolio(env.DB, principal, await bodyJson(request), now));
+        }
+        if (path === "/device/v2/proposals" && request.method === "GET") {
+          return json({ proposals: await listProposals(env.DB, subject, now) });
+        }
+        if (path === "/device/v2/proposal" && request.method === "POST") {
+          return json(await loadProposal(env.DB, subject, (await bodyJson(request, 256)).id, now));
+        }
+        if (path === "/device/v2/approve-proposal" && request.method === "POST") {
+          return json(await approveProposal(env.DB, principal, (await bodyJson(request, 256)).id, now));
         }
         if (path === "/device/v2/revoke" && request.method === "POST") {
           return json(await revokePortfolioDevice(env.DB, hash));

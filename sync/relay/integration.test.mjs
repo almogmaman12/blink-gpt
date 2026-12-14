@@ -18,6 +18,7 @@ const env = {
     return { bind(...args) {
       return {
         first: async () => db.prepare(sql).get(...args),
+        all: async () => ({ results: db.prepare(sql).all(...args) }),
         run: async () => ({ meta: db.prepare(sql).run(...args) }),
       };
     } };
@@ -82,6 +83,10 @@ try {
     payload: { currency: "USD", monthlyBudget: "100", targets: [{ symbol: "VTI", basisPoints: 10000 }] },
   });
   assert.equal((await device("/portfolio", undefined, linked.body.token)).body.plan, null);
+  const pending = await device("/proposals", undefined, linked.body.token);
+  assert.equal(pending.body.proposals[0].id, plan.id);
+  assert.equal((await device("/proposal", { id: plan.id }, linked.body.token)).body.request.operation, "plan.replace");
+  assert.equal((await device("/approve-proposal", { id: plan.id })).status, 401);
   const planUrl = new URL(plan.reviewUrl).search;
   const planProof = await approval("/review" + planUrl, "owner");
   assert.equal((await siteCall("/review" + planUrl, "owner", { method: "POST", body: planProof })).status, 200);
@@ -97,6 +102,7 @@ try {
   const importUrl = "/review?id=" + imported.body.id;
   assert.equal((await tool("get_portfolio_transactions")).items.length, 0);
   const importProof = await approval(importUrl, "owner");
+  assert.equal((await device("/approve-proposal", { id: imported.body.id }, linked.body.token)).status, 200);
   for (let attempt = 0; attempt < 2; attempt++) {
     assert.equal((await siteCall(importUrl, "owner", { method: "POST", body: importProof })).status, 200);
   }

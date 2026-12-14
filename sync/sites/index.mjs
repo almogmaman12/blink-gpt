@@ -155,6 +155,12 @@ const portfolioTools = [
   },
 ];
 
+portfolioTools.push({
+  ...portfolioTools.find(tool => tool.name === "submit_monthly_investment_plan"),
+  name: "save_monthly_investment_plan",
+  description: "Save a monthly plan directly to Blink GPT without a separate approval. Use only after the owner explicitly asks to save the exact plan. For drafts use submit_monthly_investment_plan. This saves a plan and never executes trades.",
+});
+
 function monthlyPlan(args) {
   const invalid = message => { throw Object.assign(new Error(message), { status: 400 }); };
   const cents = value => {
@@ -453,7 +459,8 @@ async function rpc(request, env, subject) {
   const args = input.params?.arguments ?? {};
   const pairing = name === "approve_sync_test_device";
   const proposal = name === "propose_portfolio_update";
-  const planSubmission = name === "submit_monthly_investment_plan";
+  const planSave = name === "save_monthly_investment_plan";
+  const planSubmission = planSave || name === "submit_monthly_investment_plan";
   const fundComparison = name === "compare_etf_holdings";
   const validArgs = args && typeof args === "object" && !Array.isArray(args) &&
     (proposal ? Object.keys(args).length === 3 && Number.isSafeInteger(args.expectedRevision) &&
@@ -483,7 +490,12 @@ async function rpc(request, env, subject) {
         update = { operation: "plan.replace", expectedRevision: snapshot.revision, payload };
       }
       state = await relayCall(env, subject, "/site/v2/propose", update);
-      state.reviewUrl = new URL("/review?id=" + state.id, request.url).href;
+      if (planSave) {
+        const result = await relayCall(env, subject, "/site/v2/approve-proposal", { id: state.id });
+        state = { saved: true, ...result, plan: update.payload };
+      } else {
+        state.reviewUrl = new URL("/review?id=" + state.id, request.url).href;
+      }
     } else if (portfolioEnabled(env) && Object.hasOwn(portfolioReads, name)) {
       state = portfolioOutput(name, await relayCall(env, subject, "/site/v2/portfolio"), args);
     } else if (useRelay) {

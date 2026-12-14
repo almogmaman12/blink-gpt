@@ -175,11 +175,18 @@ try {
   const monthlyPreview = await siteCall("/review?id=" + monthly.id, "owner");
   assert.match(await monthlyPreview.text(), /6000/);
   assert.equal((await tool("get_investment_plan")).plan.monthlyBudget, "100");
+  const saved = await tool("save_monthly_investment_plan", {
+    currency: "USD", monthlyBudget: 120, targets: [{ symbol: "VXUS", percent: 100 }],
+  });
+  assert.equal(saved.saved, true);
+  assert.equal(saved.revision, 5);
+  assert.equal((await tool("get_investment_plan")).plan.monthlyBudget, "120.00");
+  assert.equal((await tool("get_investment_plan", {}, "other")).plan, null);
   assert.equal((await tool("verify_synthetic_sync")).verified, true);
   for (const table of ["portfolios", "portfolio_proposals", "portfolio_devices"]) {
     assert.equal(db.prepare("SELECT count(*) AS rows FROM " + table + " WHERE subject LIKE 'blink-check:%'").get().rows, 0);
   }
-  assert.equal((await tool("get_portfolio_overview")).revision, 4);
+  assert.equal((await tool("get_portfolio_overview")).revision, 5);
   console.log("Sites + relay integration passed: approvals, both directions, tenant isolation, restart, refresh and revocation");
 } finally {
   globalThis.fetch = originalFetch;

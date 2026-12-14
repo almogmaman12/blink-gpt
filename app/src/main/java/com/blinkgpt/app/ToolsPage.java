@@ -142,6 +142,12 @@ final class ToolsPage {
   a.toast("Downloading and checking APK signature");a.marketIo.execute(()->{try{File file=Updates.download(a,Updates.asset(release));a.runOnUiThread(()->{if(a.isDestroyed()||a.isFinishing())return;try{Uri uri=androidx.core.content.FileProvider.getUriForFile(a,a.getPackageName()+".updates",file);a.startActivity(new Intent(Intent.ACTION_VIEW).setDataAndType(uri,"application/vnd.android.package-archive").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));}catch(Exception ex){a.toast("Android installer unavailable");}});}catch(Exception e){a.runOnUiThread(()->a.toast("Update rejected: "+e.getMessage()));}});
  }
 
+ void simpleSettings(){
+  HomeUi ui=new HomeUi(a);new CloudDashboard(a).status();
+  LinearLayout account=a.card(a.root);ui.section(account,"Account",null,null);ui.tile(account,"settings","Portfolio sync","Manage connection and approvals",()->a.screen("Portfolio sync"));ui.divider(account);ui.tile(account,"import","Import Blink report","Add new records",()->a.screen("Import"));
+  LinearLayout privacy=a.card(a.root);ui.section(privacy,"Privacy",null,null);ui.tile(privacy,"settings","Hide portfolio","Hide financial information on screen",()->a.setPrivacyMode(true));ui.divider(privacy);ui.tile(privacy,"settings",p().getBoolean("hebrewUi",false)?"Switch to English":"Switch to Hebrew","App language",()->{p().edit().putBoolean("hebrewUi",!p().getBoolean("hebrewUi",false)).apply();a.screen("Settings");});
+  LinearLayout maintenance=a.card(a.root);ui.section(maintenance,"Maintenance",null,null);ui.tile(maintenance,"import","Migration preview","Review local records for cloud migration",()->a.screen("Migration preview"));ui.divider(maintenance);ui.tile(maintenance,"settings","Advanced settings","Encrypted backups, security, notifications and app updates",()->a.screen("Advanced settings"));ui.divider(maintenance);ui.tile(maintenance,"tools","Legacy local tools","Offline calculations and previous local records",()->a.screen("Tools"));ui.divider(maintenance);ui.tile(maintenance,"export","Local backup and export","Preserved local data only",()->a.screen("Export"));
+ }
  void settings(){
   a.button(a.root,"Hide portfolio",()->a.setPrivacyMode(true));
   a.button(a.root,"Portfolio sync",()->a.screen("Portfolio sync"));

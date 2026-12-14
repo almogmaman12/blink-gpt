@@ -325,6 +325,39 @@ final class Hebrew {
   words.put("Update your holdings and transactions","עדכון החזקות ועסקאות");
   words.put("Search your imported transactions","חיפוש בעסקאות שיובאו");
   words.put("Only ticker symbols are sent to the quote provider. Prices may be delayed or unavailable.","רק סימולי ניירות הערך נשלחים לספק המחירים. ייתכן שהמחירים מעוכבים או לא זמינים.");
+  words.put("Connected · cached view","מחובר · נתונים מסונכרנים");
+  words.put("Local portfolio","תיק מקומי");
+  words.put("Sync","סנכרון");
+  words.put("Positions","החזקות");
+  words.put("Waiting for first sync","ממתין לסנכרון ראשון");
+  words.put("Partial recorded value","שווי מתועד חלקי");
+  words.put("Recorded securities value","שווי ניירות ערך מתועד");
+  words.put("Positions are available. No confirmed market valuation yet.","יש החזקות, אך עדיין אין שווי מאומת.");
+  words.put("No holdings snapshot available","אין תמונת מצב של החזקות");
+  words.put("Excludes cash · not a live quote","ללא מזומן · לא מחיר בזמן אמת");
+  words.put("Quantities estimated from recorded trades; verify against Blink.","כמויות משוערות לפי העסקאות. יש לאמת מול Blink.");
+  words.put("Latest insight","התובנה האחרונה");
+  words.put("Your saved ChatGPT research will appear here.","ניתוחים שמורים מ־ChatGPT יופיעו כאן.");
+  words.put("Trade-derived quantities only","כמויות לפי עסקאות בלבד");
+  words.put("Allocation","חלוקה");
+  words.put("Recorded values","שווי מתועד");
+  words.put("Allocation requires recorded holding values.","נדרש שווי מתועד לחישוב חלוקה.");
+  words.put("Partial coverage","כיסוי חלקי");
+  words.put("Recorded snapshots, not investment return","תמונות מצב מתועדות, לא תשואה");
+  words.put("Not enough complete snapshots","אין מספיק תמונות מצב מלאות");
+  words.put("No shared plan saved yet. Set a plan in ChatGPT.","טרם נשמרה תוכנית משותפת. ניתן להגדיר אותה בצ׳אט.");
+  words.put("month","חודש");
+  words.put("Change the plan in ChatGPT. No trades are executed.","אפשר לשנות את התוכנית בצ׳אט. לא מתבצעות עסקאות.");
+  words.put("No saved insights yet","אין עדיין תובנות שמורות");
+  words.put("Account","חשבון");
+  words.put("Privacy","פרטיות");
+  words.put("Maintenance","תחזוקה");
+  words.put("Advanced settings","הגדרות מתקדמות");
+  words.put("Legacy local tools","כלים מקומיים קודמים");
+  words.put("App language","שפת האפליקציה");
+  words.put("Manage connection and approvals","ניהול חיבור ואישורים");
+  words.put("Review local records for cloud migration","בדיקת נתונים מקומיים להעברה לענן");
+  words.put("Local backup and export","גיבוי וייצוא מקומי");
  }
  static String text(String s){return words.getOrDefault(s,s);}
 }

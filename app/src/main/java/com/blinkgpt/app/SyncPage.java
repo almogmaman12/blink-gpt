@@ -61,6 +61,8 @@ final class SyncPage {
         }
     }
 
+    void refreshNow() { if(!linked()){activity.screen("Portfolio sync");return;}run(true,()->{sync.refreshPortfolio();return null;}); }
+
     void refreshOnResume() {
         if (sync.pendingLink() || linked() && System.currentTimeMillis() - sync.lastSyncMillis() >= 44000) {
             run(false, () -> {

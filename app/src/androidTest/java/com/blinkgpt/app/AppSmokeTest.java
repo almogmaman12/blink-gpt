@@ -27,6 +27,12 @@ public class AppSmokeTest{
   }
  }
 
+ @Test public void cloudSnapshotDoesNotInventValuation() throws Exception{
+  JSONObject state=new JSONObject("{\"holdings\":null,\"transactions\":[{\"type\":\"buy\",\"symbol\":\"DEMO\",\"currency\":\"USD\",\"quantity\":\"2.5\"},{\"type\":\"buy\",\"symbol\":\"DEMO\",\"currency\":\"USD\",\"quantity\":\"1.5\"},{\"type\":\"sell\",\"symbol\":\"DEMO\",\"currency\":\"USD\",\"quantity\":\"1\"}]}");
+  CloudDashboard.Snapshot snapshot=new CloudDashboard.Snapshot(state);assertTrue(snapshot.derived);assertEquals("3",snapshot.positions.getJSONObject(0).getString("quantity"));assertTrue(snapshot.totals.isEmpty());
+  state.put("holdings",new JSONObject("{\"asOf\":\"2026-01-01\",\"holdings\":[{\"symbol\":\"DEMO\",\"currency\":\"USD\",\"value\":\"125.25\"},{\"symbol\":\"TEST\",\"currency\":\"ILS\",\"value\":\"400\"},{\"symbol\":\"MISS\",\"currency\":\"USD\"}]}"));
+  snapshot=new CloudDashboard.Snapshot(state);assertFalse(snapshot.derived);assertEquals("125.25",snapshot.totals.get("USD").toPlainString());assertEquals("400",snapshot.totals.get("ILS").toPlainString());assertEquals(1,snapshot.missing);
+ }
  @Test public void captureRedesignedScreens() throws Exception{
   try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
    scenario.onActivity(a->{try{a.getPreferences(0).edit().clear().commit();a.data=new JSONObject("{\"asOf\":\"2025-01-01\",\"holdings\":[{\"symbol\":\"DEMO\",\"quantity\":\"2\",\"value\":125,\"cost\":100,\"currency\":\"USD\"}],\"transactions\":[{\"date\":\"2025-01-01\",\"type\":\"buy\",\"symbol\":\"DEMO\",\"amount\":\"-100\",\"currency\":\"USD\"}]}");a.screen("Home");}catch(Exception e){throw new AssertionError(e);}});

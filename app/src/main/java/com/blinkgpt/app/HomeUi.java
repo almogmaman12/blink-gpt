@@ -34,7 +34,7 @@ final class HomeUi {
   ScrollView scroll=new ScrollView(a);scroll.setFillViewport(true);scroll.setClipToPadding(false);scroll.setVerticalScrollBarEnabled(false);outer.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
   FrameLayout center=new FrameLayout(a);scroll.addView(center,new ScrollView.LayoutParams(-1,-2));
   a.root=a.column();a.root.setPadding(a.dp(18),a.dp(4),a.dp(18),a.dp(20));int available=a.getResources().getDisplayMetrics().widthPixels;FrameLayout.LayoutParams cp=new FrameLayout.LayoutParams(Math.min(available,a.dp(720)),-2,Gravity.TOP|Gravity.CENTER_HORIZONTAL);center.addView(a.root,cp);a.pageScroll=scroll;
-  LinearLayout nav=new LinearLayout(a);nav.setBackgroundColor(0xff121d28);nav.setPadding(a.dp(4),a.dp(8),a.dp(4),a.dp(8));outer.addView(nav,new LinearLayout.LayoutParams(-1,-2));
+  LinearLayout nav=new LinearLayout(a);nav.setBackgroundColor(0xff101e28);nav.setPadding(a.dp(4),a.dp(8),a.dp(4),a.dp(8));outer.addView(nav,new LinearLayout.LayoutParams(-1,-2));
   int selected=selected(page);
   for(int i=0;i<DEST.length;i++){
    final String target=DEST[i];boolean active=selected==i;
@@ -56,7 +56,8 @@ final class HomeUi {
  }
  String money(double x){return String.format(Locale.US,"%,.2f",x);}
  void home(){
-  new SyncPage(a).showHome();
+  if(new SyncPage(a).linked()){new CloudDashboard(a).home();return;}
+  new CloudDashboard(a).status();
   JSONArray positions=a.marketPositions(),values=a.marketEnabled()?a.marketValuations():new JSONArray();int warnings=a.positionWarnings;
   TreeMap<String,Double> totals=new TreeMap<>();int priced=0;long oldest=Long.MAX_VALUE;
   for(int i=0;i<values.length();i++){JSONObject v=values.optJSONObject(i);if(v==null)continue;double amount=v.optDouble("estimatedValue",Double.NaN);String cc=v.optString("currency");if(!Double.isFinite(amount)||cc.isEmpty())continue;totals.merge(cc,amount,Double::sum);priced++;oldest=Math.min(oldest,v.optLong("quoteTime",0));}
@@ -113,7 +114,7 @@ final class HomeUi {
 
  }
  void portfolioOverview(){
-  new SyncPage(a).showPortfolio();
+  if(new SyncPage(a).linked()){new CloudDashboard(a).portfolio();return;}
   LinearLayout card=a.card(a.root);
   tile(card,"chart","Performance & allocation","History, allocation and returns",()->a.screen("Performance"));
   divider(card);
@@ -123,7 +124,8 @@ final class HomeUi {
   holdings();
  }
  void insights(){
-  new SyncPage(a).showAnalyses();
+  if(new SyncPage(a).linked()){new CloudDashboard(a).insights();return;}
+  new CloudDashboard(a).status();
   LinearLayout card=a.card(a.root);
   tile(card,"chat","ChatGPT","Review your portfolio with ChatGPT",()->a.screen("AI"));
   divider(card);
@@ -154,7 +156,7 @@ final class HomeUi {
   LinearLayout manage=a.card(a.root);section(manage,"Manage portfolio data",null,null);tile(manage,"import","Import portfolio data","Update your holdings and transactions",()->a.screen("Import"));divider(manage);tile(manage,"plan","Edit or review saved JSON","Advanced portfolio data editor",()->a.edit(a.data.toString(),"Replace saved data",true));divider(manage);tile(manage,"chart","Transaction history","Search your imported transactions",()->a.screen("Activity"));
  }
 
- void activity(){new SyncPage(a).showTransactions();LinearLayout c=a.card(a.root);section(c,"Transaction history",null,null);JSONArray tx=a.arr("transactions");EditText query=new EditText(a);query.setSingleLine(true);query.setHint(a.local("Search symbol, date or type"));c.addView(query);LinearLayout list=a.column();c.addView(list);List<Integer> ordered=recentIndices(tx,tx.length());Runnable render=()->{list.removeAllViews();String search=query.getText().toString().trim().toLowerCase(Locale.ROOT);int shown=0,matched=0;for(int i:ordered){JSONObject t=tx.optJSONObject(i);if(t==null||!t.toString().toLowerCase(Locale.ROOT).contains(search))continue;matched++;if(shown>=100)continue;transaction(list,t);a.label(list,"Shares "+a.show(t,"quantity")+" • Price "+a.show(t,"averagePrice")+" • Fee "+a.show(t,"fee")+" • Cash "+a.show(t,"cashBalance"),12,MUTED,false);divider(list);shown++;}a.label(list,shown+" / "+matched+" matching transactions",12,MUTED,false);};query.addTextChangedListener(new android.text.TextWatcher(){public void beforeTextChanged(CharSequence s,int start,int count,int after){}public void onTextChanged(CharSequence s,int start,int before,int count){render.run();}public void afterTextChanged(android.text.Editable e){}});render.run();a.button(c,"Export complete history",()->a.screen("Export"));}
+ void activity(){CloudDashboard dashboard=new CloudDashboard(a);dashboard.status();LinearLayout c=a.card(a.root);section(c,"Transaction history",null,null);JSONArray tx=dashboard.sync.linked()?CloudDashboard.array(dashboard.state,"transactions"):a.arr("transactions");EditText query=new EditText(a);query.setSingleLine(true);query.setHint(a.local("Search symbol, date or type"));c.addView(query);LinearLayout list=a.column();c.addView(list);List<Integer> ordered=recentIndices(tx,tx.length());Runnable render=()->{list.removeAllViews();String search=query.getText().toString().trim().toLowerCase(Locale.ROOT);int shown=0,matched=0;for(int i:ordered){JSONObject t=tx.optJSONObject(i);if(t==null||!t.toString().toLowerCase(Locale.ROOT).contains(search))continue;matched++;if(shown>=100)continue;transaction(list,t);a.label(list,"Shares "+a.show(t,"quantity")+" • Price "+a.show(t,"averagePrice")+" • Fee "+a.show(t,"fee")+" • Cash "+a.show(t,"cashBalance"),12,MUTED,false);divider(list);shown++;}a.label(list,shown+" / "+matched+" matching transactions",12,MUTED,false);};query.addTextChangedListener(new android.text.TextWatcher(){public void beforeTextChanged(CharSequence s,int start,int count,int after){}public void onTextChanged(CharSequence s,int start,int before,int count){render.run();}public void afterTextChanged(android.text.Editable e){}});render.run();if(!dashboard.sync.linked())a.button(c,"Export complete history",()->a.screen("Export"));}
  void more(){LinearLayout c=a.card(a.root);section(c,"Manage",null,null);tile(c,"import","Import","Add reports and screenshots",()->a.screen("Import"));divider(c);tile(c,"export","Export","Share or back up portfolio data",()->a.screen("Export"));divider(c);tile(c,"tools","Tools","Calculators, ETF research and more",()->a.screen("Tools"));divider(c);tile(c,"settings","Settings","Privacy, alerts, language and updates",()->a.screen("Settings"));a.label(a.root,"Read-only • No brokerage login • No automatic trades",12,MUTED,false);}
  static final class Icon extends View {
   final String kind;final Paint p=new Paint(3);final int color;

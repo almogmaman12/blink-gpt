@@ -74,8 +74,8 @@ public class MainActivity extends Activity {
    button(privacy,"Show portfolio",()->setPrivacyMode(false));
    return;
   }
-  if(name.equals("Home")){requestQuotes(false);ui.home();}
-  else if(name.equals("Portfolio")){requestQuotes(false);ui.portfolioOverview();}
+  if(name.equals("Home")){if(!new SyncPage(this).linked())requestQuotes(false);ui.home();}
+  else if(name.equals("Portfolio")){if(!new SyncPage(this).linked())requestQuotes(false);ui.portfolioOverview();}
   else if(name.equals("Insights"))ui.insights();
   else if(name.equals("Migration preview"))ui.migrationPreview();
   else if(name.equals("Portfolio sync"))new SyncPage(this).settings();
@@ -87,11 +87,11 @@ public class MainActivity extends Activity {
   else if(name.startsWith("Tool:"))new AdvancedPage(this).detail(name.substring(5));
   else if(name.equals("Import"))imports();
   else if(name.equals("Export")){exports();new ToolsPage(this).ai();}
-  else if(name.equals("Plan"))new ToolsPage(this).plan();
+  else if(name.equals("Plan")){if(new SyncPage(this).linked()){CloudDashboard dashboard=new CloudDashboard(this);dashboard.status();dashboard.plan(false);}else new ToolsPage(this).plan();}
+  else if(name.equals("Advanced settings"))new ToolsPage(this).settings();
   else if(name.equals("Research"))new ToolsPage(this).research();
   else if(name.equals("More"))ui.more();else{
-   new ToolsPage(this).settings();
-   button(root,"Export",()->screen("Export"));
+   new ToolsPage(this).simpleSettings();
   }
   if(priorScroll>0){ScrollView current=pageScroll;current.post(()->current.scrollTo(0,priorScroll));}
  }
@@ -109,7 +109,7 @@ public class MainActivity extends Activity {
   if(tab.startsWith("Tool:"))screen("Tools");
   else if(Arrays.asList("Holdings","Activity","Performance","Plan").contains(tab))screen("Portfolio");
   else if(Arrays.asList("AI","Research","Tools").contains(tab))screen("Insights");
-  else if(tab.equals("Export")||tab.equals("Migration preview")||tab.equals("Portfolio sync"))screen("Settings");
+  else if(tab.equals("Export")||tab.equals("Migration preview")||tab.equals("Portfolio sync")||tab.equals("Advanced settings"))screen("Settings");
   else if(!tab.equals("Home"))screen("Home");
   else super.onBackPressed();
  }
@@ -240,7 +240,7 @@ public class MainActivity extends Activity {
    label(c,images.size()+" screenshot(s) selected",14,ACCENT,true);button(c,"Read Hebrew + English locally",()->localOcr(null));button(c,"Share screenshots to ChatGPT",()->shareImages());button(c,"Read text on device",()->ocr(0,new StringBuilder()));
   }
   ui.divider(c);ui.tile(c,"import","PDF statement","Read embedded text or scan locally",()->pick("application/pdf",PICK_DOC,false));
-  ui.divider(c);ui.tile(c,"chat","Paste ChatGPT JSON","Review extracted holdings and transactions",()->edit("","Review imported data",false));button(c,"Copy ChatGPT extraction prompt",()->copy(PROMPT));
+  if(!new SyncPage(this).linked()){ui.divider(c);ui.tile(c,"chat","Paste ChatGPT JSON","Review extracted holdings and transactions",()->edit("","Review imported data",false));button(c,"Copy ChatGPT extraction prompt",()->copy(PROMPT));}
   LinearLayout d=card(root);ui.section(d,"Import tools",null,null);
   ui.tile(d,"import","Select report folder","Grant access to a folder containing reports",()->chooseReportFolder());ui.divider(d);
   ui.tile(d,"search","Scan selected folder for Blink CSV","Find matching reports and review them",()->{String path=getPreferences(0).getString("reportFolder","");scanReportFolder(path.isEmpty()?null:Uri.parse(path));});ui.divider(d);
@@ -283,7 +283,7 @@ public class MainActivity extends Activity {
     if(!parsed.isEmpty()){JSONObject last=list.getJSONObject(list.length()-1);preview.append("\n\nCash balance on final CSV row: ").append(last.optString("cashBalance","Unknown")).append(" (").append(last.optString("date")).append(")");}
     preview.append("\n\nUnknown transaction types are retained. Cash credits are not classified as deposits or dividends. Reimported matching rows are skipped for the same currency; overlapping reports with indistinguishable rows may require review.");
     JSONObject draft=new JSONObject().put("transactions",list);
-    new AlertDialog.Builder(this).setTitle(local("Review Blink report")).setMessage(preview.toString()).setNegativeButton(local("Cancel"),null).setNeutralButton(local("Inspect rows"),(a,b)->edit(draft.toString(),"Review Blink transactions",false)).setPositiveButton(local("Save transactions"),(a,b)->{try{validate(draft);merge(draft,false);screen("Portfolio");toast("Blink report saved");}catch(Exception e){toast("Unable to save report");}}).show();
+    new AlertDialog.Builder(this).setTitle(local("Review Blink report")).setMessage(preview.toString()).setNegativeButton(local("Cancel"),null).setNeutralButton(local("Inspect rows"),(a,b)->edit(draft.toString(),"Review Blink transactions",false)).setPositiveButton(local("Save transactions"),(a,b)->{try{validate(draft);merge(draft,false);if(new SyncPage(this).linked()){screen("Migration preview");toast("Saved locally. Review to sync.");}else{screen("Portfolio");toast("Blink report saved");}}catch(Exception e){toast("Unable to save report");}}).show();
    }catch(Exception e){toast("Blink CSV error: "+e.getMessage());}
   }).setNegativeButton(local("Cancel"),null).show();
  }
@@ -298,7 +298,7 @@ public class MainActivity extends Activity {
   for(int i=0;i<keys.length;i++){label(content,keys[i],15,FG,true);Spinner s=new Spinner(this);s.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,options));s.setSelection(detect(heads,aliases.get(keys[i])));content.addView(s);selectors[i]=s;}
   new AlertDialog.Builder(this).setTitle(local("Map statement columns")).setView(scroll).setNegativeButton(local("Cancel"),null).setPositiveButton(local("Review"),(d,w)->{try{JSONArray list=new JSONArray();for(int r=header+1;r<rows.size();r++){JSONObject o=new JSONObject();boolean any=false;for(int j=0;j<keys.length;j++){int idx=selectors[j].getSelectedItemPosition()-1;if(idx<0||idx>=rows.get(r).size())continue;String v=rows.get(r).get(idx).trim();if(v.isEmpty())continue;any=true;if(keys[j].matches("quantity|amount|value|cost")){try{double num=Double.parseDouble(v.replace(",",""));if(!Double.isFinite(num))throw new NumberFormatException();o.put(keys[j],num);}catch(Exception e){o.put(keys[j],v);}}else o.put(keys[j],v);}if(any)list.put(o);}JSONObject draft=new JSONObject().put(transactions?"transactions":"holdings",list);edit(draft.toString(2),"Review "+list.length()+" imported rows",false);}catch(Exception e){toast("Could not map sheet");}}).show();
  }
- void edit(String initial,String title,boolean replaceAll){EditText input=new EditText(this);input.setGravity(Gravity.TOP);input.setTypeface(Typeface.MONOSPACE);input.setTextSize(13);input.setText(initial);input.setMinLines(9);input.setMaxLines(18);input.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE|android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);AlertDialog dialog=new AlertDialog.Builder(this).setTitle(title).setMessage(replaceAll?"Review and replace all saved data.":"Verify values, currencies and dates. Holdings replace the existing snapshot; transactions append. Empty arrays do not overwrite data.").setView(input).setNegativeButton(local("Cancel"),null).setPositiveButton(local("Review and save"),null).create();dialog.setOnShowListener(x->dialog.getButton(-1).setOnClickListener(v->{try{String raw=input.getText().toString().trim();if(raw.startsWith("\u0060\u0060\u0060"))raw=raw.replaceFirst("^\\x60{3}(json)?\\s*","").replaceFirst("\\s*\\x60{3}$","");JSONObject draft=new JSONObject(raw);validate(draft);new AlertDialog.Builder(this).setTitle(local("Confirm portfolio update")).setMessage(local("Holdings in import: ")+draft.optJSONArray("holdings")+"\n\nTransaction rows: "+(draft.optJSONArray("transactions")==null?0:draft.optJSONArray("transactions").length())).setNegativeButton(local("Back"),null).setPositiveButton(local("Save"),(a,b)->{try{merge(draft,replaceAll);dialog.dismiss();screen("Portfolio");}catch(Exception e){toast("Could not save data");}}).show();}catch(Exception e){input.setError(e.getMessage());}}));dialog.show();}
+ void edit(String initial,String title,boolean replaceAll){EditText input=new EditText(this);input.setGravity(Gravity.TOP);input.setTypeface(Typeface.MONOSPACE);input.setTextSize(13);input.setText(initial);input.setMinLines(9);input.setMaxLines(18);input.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE|android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);AlertDialog dialog=new AlertDialog.Builder(this).setTitle(title).setMessage(replaceAll?"Review and replace all saved data.":"Verify values, currencies and dates. Holdings replace the existing snapshot; transactions append. Empty arrays do not overwrite data.").setView(input).setNegativeButton(local("Cancel"),null).setPositiveButton(local("Review and save"),null).create();dialog.setOnShowListener(x->dialog.getButton(-1).setOnClickListener(v->{try{String raw=input.getText().toString().trim();if(raw.startsWith("\u0060\u0060\u0060"))raw=raw.replaceFirst("^\\x60{3}(json)?\\s*","").replaceFirst("\\s*\\x60{3}$","");JSONObject draft=new JSONObject(raw);validate(draft);new AlertDialog.Builder(this).setTitle(local("Confirm portfolio update")).setMessage(local("Holdings in import: ")+draft.optJSONArray("holdings")+"\n\nTransaction rows: "+(draft.optJSONArray("transactions")==null?0:draft.optJSONArray("transactions").length())).setNegativeButton(local("Back"),null).setPositiveButton(local("Save"),(a,b)->{try{merge(draft,replaceAll);dialog.dismiss();screen(new SyncPage(this).linked()?"Migration preview":"Portfolio");}catch(Exception e){toast("Could not save data");}}).show();}catch(Exception e){input.setError(e.getMessage());}}));dialog.show();}
  void validate(JSONObject o)throws Exception{
   if(!o.has("holdings")&&!o.has("transactions"))throw new IllegalArgumentException("Expected holdings or transactions array");
   for(String k:new String[]{"holdings","transactions"}){if(!o.has(k))continue;JSONArray a=o.getJSONArray(k);if(a.length()>50000)throw new IllegalArgumentException("Too many records");for(int i=0;i<a.length();i++){JSONObject row=a.getJSONObject(i);String[] nums=k.equals("holdings")?new String[]{"quantity","value","cost"}:new String[]{"quantity","amount","averagePrice","fee","cashBalance"};for(String n:nums)if(row.has(n)&&!row.isNull(n)&&!Double.isFinite(row.optDouble(n,Double.NaN)))throw new IllegalArgumentException("Row "+(i+1)+": fix "+n+" or set it to null");if(k.equals("holdings")&&val(row,"symbol").trim().isEmpty())throw new IllegalArgumentException("Holding "+(i+1)+": symbol required");}}

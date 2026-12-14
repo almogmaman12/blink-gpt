@@ -236,11 +236,11 @@ final class SyncPage {
         new AlertDialog.Builder(activity)
             .setTitle(activity.local("Prepare private review?"))
             .setMessage(activity.local(holdings
-                ? "This sends the holdings to a private review page. Approving replaces the shared holdings snapshot."
-                : "This sends the transactions to a private review page. Approving adds the transactions to the shared portfolio."))
+                ? "This stages the holdings for private review. Approving replaces the shared holdings snapshot."
+                : "This stages the transactions for private review. Approving adds the transactions to the shared portfolio."))
             .setNegativeButton(activity.local("Cancel"), null)
             .setPositiveButton(activity.local("Prepare review"), (dialog, button) -> prepareProposal(holdings ? "holdings.replace" : "transactions.import",
-                    record, snapshot.optInt("revision")))).show();
+                    record, snapshot.optInt("revision"))).show();
     }
 
     private void pendingUpdates() {

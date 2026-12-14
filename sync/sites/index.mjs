@@ -108,19 +108,48 @@ async function verifySyntheticSync(env) {
     assert(imported.revision === received.revision + 1 && imported.holdings?.holdings[0]?.value === "12.34" &&
       imported.holdings?.holdings[0]?.quantity === null && imported.transactions[0]?.reference === "synthetic-round-trip" &&
       imported.plan?.monthlyBudget === "1");
+    const saved = await service("save-additions", {
+      expectedRevision: imported.revision, operation: "holdings.merge",
+      payload: { ...holdingsPayload, holdings: [{ symbol: "DEMO", currency: "USD", value: "3.21" }] },
+    });
+    const reconciled = await device("portfolio", undefined, lease.token);
+    assert(saved.revision === 4 && reconciled.revision === 4 &&
+      reconciled.holdings?.holdings.some(row => row.symbol === "DEMO" && row.value === "3.21") &&
+      reconciled.holdings?.holdings.some(row => row.symbol === "TEST" && row.quantity === null && row.value === "12.34") &&
+      reconciled.transactions.length === 1 && reconciled.plan?.monthlyBudget === "1");
+    try {
+      await service("save-additions", { expectedRevision: reconciled.revision, operation: "holdings.merge", payload: {
+        ...holdingsPayload, holdings: [{ ...holding, value: "7.77" }],
+      } });
+      throw new Error("Direct save accepted a conflicting change");
+    } catch (cause) {
+      if(cause.status !== 409 || cause.message !== "Changing an existing holding requires review")throw cause;
+    }
+    assert((await service("portfolio")).revision === reconciled.revision);
     const renewed = await device("refresh", { refreshToken: lease.refreshToken });
     await device("portfolio", undefined, lease.token, 401);
     await device("refresh", { refreshToken: lease.refreshToken }, null, 401);
     await device("revoke", {}, renewed.token);
     await device("portfolio", undefined, renewed.token, 401);
-    return { verified: true, directions: ["Sites to device", "device to Sites"], finalRevision: imported.revision,
-      checked: ["unauthorized access", "single-use pairing", "review gating", "value-only holdings", "safe validation errors", "existing records preserved", "token rotation", "revocation"] };
+    return { verified: true, directions: ["Sites to device", "device to Sites"], finalRevision: reconciled.revision,
+      checked: ["unauthorized access", "single-use pairing", "review gating", "value-only holdings", "safe validation errors", "existing records preserved", "direct additions", "conflict review", "token rotation", "revocation"] };
   } finally {
     await service("clear-synthetic-check", {});
   }
 }
 
+const directAdditions = {
+  name: "save_reviewed_portfolio_additions",
+  description: "Directly save exact additions only after the owner explicitly asks to save the reviewed data in this conversation. Supports the first full holdings snapshot, new holdings or previously missing fields in a partial screenshot, new transactions with genuine stable references, and separate AI analyses. Never guess data. Do not call for drafts, ambiguous changes, replacements or conflicts; use propose_portfolio_update for review instead.",
+  annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+  inputSchema: { type: "object", additionalProperties: false, required: ["expectedRevision","operation","payload"], properties: {
+    expectedRevision: {type:"integer",minimum:0},
+    operation: {enum:["holdings.replace","holdings.merge","transactions.import","analysis.save"]},
+    payload: {type:"object",description:"Exact observed data. Holdings: asOf, source, holdings with symbol, currency, quantity/value/cost (decimal string or null); at least quantity or value. Use null for unseen quantities. Transactions: array under transactions with real reference, date, type, currency and only verified amounts or quantities. Analysis: id, asOf, summary, basedOnRevision."},
+  }},
+};
 const portfolioTools = [
+  directAdditions,
   ...Object.entries(portfolioReads).map(([name, description]) => ({
     name, description, inputSchema: {
       type: "object", properties: paginatedTools.has(name) ? paginationSchema : {}, additionalProperties: false,
@@ -392,7 +421,7 @@ async function relayCall(env, subject, path, body) {
   if (!response.ok) {
     console.error("Blink relay returned HTTP", response.status);
     // Only expose fixed validation/conflict messages; never forward arbitrary upstream content.
-    const safeMessages = new Set(["Unknown or invalid fields", "Expected decimal string", "Invalid text", "Unsupported currency", "Invalid symbol", "Invalid date", "Invalid list", "Duplicate position", "Holding requires a quantity or recorded value", "Partial holdings import is empty", "No recorded portfolio measurements", "Snapshot is older than the saved holdings", "Trade needs symbol and quantity", "Invalid transaction type", "Conflicting transaction reference", "Portfolio changed. Refresh the proposal.", "Revision conflict; refresh and review", "Too many pending proposals", "Unsupported portfolio operation"]);
+    const safeMessages = new Set(["Unknown or invalid fields", "Expected decimal string", "Invalid text", "Unsupported currency", "Invalid symbol", "Invalid date", "Invalid list", "Duplicate position", "Holding requires a quantity or recorded value", "Partial holdings import is empty", "Invalid revision or payload", "Existing holdings require review before replacement", "Changing an existing holding requires review", "Conflicting holding currency requires review", "No recorded portfolio measurements", "Snapshot is older than the saved holdings", "Trade needs symbol and quantity", "Invalid transaction type", "Conflicting transaction reference", "Portfolio changed. Refresh the proposal.", "Revision conflict; refresh and review", "Too many pending proposals", "Unsupported portfolio operation"]);
     let detail = "";
     try { const body = await response.json(); if (safeMessages.has(body?.error)) detail = body.error; } catch {}
     throw Object.assign(new Error(detail || "Relay request rejected (HTTP " + response.status + ")"), { status: response.status });
@@ -483,11 +512,12 @@ async function rpc(request, env, subject) {
   const args = input.params?.arguments ?? {};
   const pairing = name === "approve_sync_test_device";
   const proposal = name === "propose_portfolio_update";
+  const add = name === directAdditions.name;
   const planSave = name === "save_monthly_investment_plan";
   const planSubmission = planSave || name === "submit_monthly_investment_plan";
   const fundComparison = name === "compare_etf_holdings";
   const validArgs = args && typeof args === "object" && !Array.isArray(args) &&
-    (proposal ? Object.keys(args).length === 3 && Number.isSafeInteger(args.expectedRevision) &&
+    ((proposal || add) ? Object.keys(args).length === 3 && Number.isSafeInteger(args.expectedRevision) &&
       args.expectedRevision >= 0 && typeof args.operation === "string" &&
       args.payload && typeof args.payload === "object" && !Array.isArray(args.payload)
     : planSubmission ? Object.keys(args).every(key => ["currency", "monthlyBudget", "targets", "excluded"].includes(key))
@@ -506,6 +536,8 @@ async function rpc(request, env, subject) {
       state = await verifySyntheticSync(env);
     } else if (portfolioEnabled(env) && fundComparison) {
       state = compareFunds(args);
+    } else if (portfolioEnabled(env) && add) {
+      state = { saved: true, ...await relayCall(env, subject, "/site/v2/save-additions", args) };
     } else if (portfolioEnabled(env) && (proposal || planSubmission)) {
       let update = args;
       if (planSubmission) {

@@ -1,4 +1,4 @@
-import { approveProposal, bodyJson, listProposals, loadProposal, portfolioSnapshot, proposePortfolio } from "./portfolio.mjs";
+import { approveProposal, bodyJson, listProposals, loadProposal, portfolioSnapshot, savePortfolioAdditions, proposePortfolio } from "./portfolio.mjs";
 import { approvePortfolioDevice, authenticatePortfolioDevice, issuePortfolioCredentials,
   revokePortfolioDevice, revokePortfolioDevices } from "./sessions.mjs";
 import { readRecord } from "../core.mjs";
@@ -88,6 +88,9 @@ async function siteRequest(request, env, path, now) {
     }
     if (path === "/site/v2/revoke-devices" && request.method === "POST") {
       return json(await revokePortfolioDevices(env.DB, subject));
+    }
+    if (path === "/site/v2/save-additions" && request.method === "POST") {
+      return json(await savePortfolioAdditions(env.DB, principal, await bodyJson(request)));
     }
     if (path === "/site/v2/propose" && request.method === "POST") {
       return json(await proposePortfolio(env.DB, principal, await bodyJson(request), now));

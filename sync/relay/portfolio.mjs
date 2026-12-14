@@ -65,6 +65,33 @@ export async function commitPortfolio(db, principal, request) {
 
 const proposalOperations = new Set(["holdings.replace", "holdings.merge", "transactions.import", "analysis.save", "plan.replace", "workspace.replace"]);
 
+// Routine ChatGPT saves can add records or fill gaps, never replace existing data.
+export async function savePortfolioAdditions(db, principal, input) {
+  const {expectedRevision, operation, payload} = input;
+  if(!Number.isSafeInteger(expectedRevision)||expectedRevision<0||!payload||typeof payload!=="object")
+    fail(400,"Invalid revision or payload");
+  const state=await portfolioSnapshot(db,principal);
+  if(state.revision!==expectedRevision)fail(409,"Portfolio changed. Refresh the proposal.");
+  if(operation==="holdings.replace"){
+    if(state.holdings!==null)fail(409,"Existing holdings require review before replacement");
+  }else if(operation==="holdings.merge"){
+    if(!Array.isArray(payload.holdings))fail(400,"Invalid list");
+    const current=new Map((state.holdings?.holdings??[]).map(row=>[row.symbol+"|"+row.currency,row]));
+    for(const row of payload.holdings){
+      if(!row||typeof row!=="object")fail(400,"Unknown or invalid fields");
+      if([...current.values()].some(existing=>existing.symbol===row.symbol&&existing.currency!==row.currency))
+        fail(409,"Conflicting holding currency requires review");
+      const previous=current.get(row.symbol+"|"+row.currency);
+      if(previous&&["quantity","value","cost"].some(field=>previous[field]!=null&&row[field]!=null&&previous[field]!==row[field]))
+        fail(409,"Changing an existing holding requires review");
+    }
+  }else if(!["transactions.import","analysis.save"].includes(operation)){
+    fail(400,"Unsupported portfolio operation");
+  }
+  return commitPortfolio(db,{...principal,scopes:["portfolio:read","portfolio:write"]},
+    {expectedRevision,operation,payload,idempotencyKey:crypto.randomUUID()});
+}
+
 export async function proposePortfolio(db, principal, input, now) {
   if (!proposalOperations.has(input.operation)) fail(400, "Unsupported portfolio operation");
   const state = await portfolioSnapshot(db, principal);

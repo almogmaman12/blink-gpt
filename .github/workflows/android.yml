@@ -27,3 +27,9 @@ jobs:
         with:
           name: Blink-GPT-debug
           path: app/build/outputs/apk/debug/app-debug.apk
+      - name: Build side-by-side migration preview
+        run: gradle --no-daemon -PmigrationPreviewInstall :app:assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Blink-GPT-Migration-Preview
+          path: app/build/outputs/apk/debug/app-debug.apk

@@ -358,6 +358,10 @@ final class Hebrew {
   words.put("Manage connection and approvals","ניהול חיבור ואישורים");
   words.put("Review local records for cloud migration","בדיקת נתונים מקומיים להעברה לענן");
   words.put("Local backup and export","גיבוי וייצוא מקומי");
+  words.put("Show indicative market prices for synced positions.","הצגת מחירי שוק משוערים להחזקות מסונכרנות.");
+  words.put("Partial market estimate","הערכת שווי חלקית");
+  words.put("Market prices unavailable","מחירי השוק אינם זמינים");
+  words.put("Estimate only · excludes cash · quotes may be delayed","הערכה בלבד · ללא מזומן · ייתכן עיכוב במחירים");
  }
  static String text(String s){return words.getOrDefault(s,s);}
 }

@@ -44,3 +44,5 @@ The import page highlights the recommended Blink CSV workflow and groups alterna
 
 ## 2.1 Cloud-first Android dashboard
 When linked, Home, Portfolio, Insights, Plan and Activity display the cached shared records, not a second local portfolio. Missing snapshot values remain unknown; trade-derived quantities are provisional. Currency-specific allocation and recorded history ranges use saved values only. Settings groups connection, privacy and maintenance. Legacy offline tools and encrypted backups remain accessible separately. Linked imports are staged locally and routed to migration review before cloud submission. No backend changes or automatic trading.
+
+Optional market estimates use the synced position symbols and matching quote currencies only. They remain separate from recorded values; timestamps and incomplete coverage are visible. The app does not silently alter the cloud snapshot or calculate returns from these estimates.

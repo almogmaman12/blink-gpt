@@ -81,7 +81,7 @@ final class HomeUi {
  void migrationPreview(){
   MigrationPreview.Summary preview=MigrationPreview.inspect(a.data);
   LinearLayout overview=a.card(a.root);
-  a.label(overview,"Local review only. This screen sends no data.",14,MUTED,false);
+  a.label(overview,"Review local records before preparing a cloud update.",14,MUTED,false);
   a.label(overview,a.local("Holdings ready for review")+"  "+preview.readyHoldings()+" / "+preview.holdings(),16,FG,true);
   a.label(overview,a.local("Transactions ready for review")+"  "+preview.readyTransactions()+" / "+preview.transactions(),16,FG,true);
   if(preview.holdings()+preview.transactions()==0&&preview.issueCount()==0){
@@ -98,8 +98,21 @@ final class HomeUi {
     a.label(review,a.local("Records needing review")+"  "+preview.issueCount(),13,MUTED,false);
    }
   }
+  SyncPage sync=new SyncPage(a);
+  if(sync.linked()){
+   if(preview.holdings()>0&&preview.readyHoldings()==preview.holdings()) {
+    a.button(overview,"Review holdings for sync",()->sync.proposeMigration(true));
+   }
+   if(preview.transactions()>0&&preview.readyTransactions()==preview.transactions()) {
+    a.button(overview,"Review transactions for sync",()->sync.proposeMigration(false));
+   }
+  } else {
+   a.button(overview,"Portfolio sync",()->a.screen("Portfolio sync"));
+  }
+
  }
  void portfolioOverview(){
+  new SyncPage(a).showPortfolio();
   LinearLayout card=a.card(a.root);
   tile(card,"chart","Performance & allocation","History, allocation and returns",()->a.screen("Performance"));
   divider(card);
@@ -109,6 +122,7 @@ final class HomeUi {
   holdings();
  }
  void insights(){
+  new SyncPage(a).showAnalyses();
   LinearLayout card=a.card(a.root);
   tile(card,"chat","ChatGPT","Review your portfolio with ChatGPT",()->a.screen("AI"));
   divider(card);

@@ -1,0 +1,122 @@
+import assert from "node:assert/strict";
+import { createHash, randomBytes } from "node:crypto";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import site from "../sites/index.mjs";
+import relay from "./worker.mjs";
+
+const directory = mkdtempSync(join(tmpdir(), "blink-integration-"));
+const filename = join(directory, "sync.sqlite");
+let db = new DatabaseSync(filename);
+const env = {
+  BLINK_SITE_KEY: randomBytes(32).toString("base64url"),
+  BLINK_RELAY_ORIGIN: "https://relay.example",
+  BLINK_PORTFOLIO_ENABLED: "true",
+  DB: { prepare(sql) {
+    return { bind(...args) {
+      return {
+        first: async () => db.prepare(sql).get(...args),
+        run: async () => ({ meta: db.prepare(sql).run(...args) }),
+      };
+    } };
+  } },
+};
+const originalFetch = globalThis.fetch;
+globalThis.fetch = (url, options) => relay.fetch(new Request(url, options), env);
+const origin = "https://blink.example";
+
+async function siteCall(path, subject, options = {}) {
+  const headers = new Headers(options.headers);
+  if (subject) headers.set("oai-authenticated-user-id", subject);
+  return site.fetch(new Request(origin + path, { ...options, headers }), env);
+}
+async function tool(name, args = {}, subject = "owner") {
+  const response = await siteCall("/mcp", subject, {
+    method: "POST", body: JSON.stringify({
+      id: 1, jsonrpc: "2.0", method: "tools/call", params: { name, arguments: args },
+    }),
+  });
+  const result = await response.json();
+  if (result.error || result.result.isError) return result;
+  return JSON.parse(result.result.content[0].text);
+}
+async function device(path, body, token) {
+  const response = await relay.fetch(new Request("https://relay.example/device/v2" + path, {
+    method: body === undefined ? "GET" : "POST",
+    headers: { "Content-Type": "application/json", ...(token ? { Authorization: "Bearer " + token } : {}) },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  }), env);
+  return { status: response.status, body: await response.json() };
+}
+async function approval(path, subject) {
+  const response = await siteCall(path, subject);
+  assert.equal(response.status, 200);
+  const markup = await response.text();
+  return new URLSearchParams({
+    expires: markup.match(/name="expires" value="([^"]+)"/)[1],
+    proof: markup.match(/name="proof" value="([^"]+)"/)[1],
+  });
+}
+
+try {
+  const migrations = new URL("./drizzle/", import.meta.url);
+  for (const migration of readdirSync(migrations).sort()) {
+    db.exec(readFileSync(new URL(migration, migrations), "utf8"));
+  }
+  assert.equal((await tool("get_portfolio_overview", {}, "")).error.code, -32001);
+  assert.equal((await device("/portfolio")).status, 401);
+  const verifier = randomBytes(32).toString("base64url");
+  const challenge = createHash("sha256").update(verifier).digest("base64url");
+  const linkUrl = "/link?challenge=" + challenge;
+  const form = await approval(linkUrl, "owner");
+  assert.equal((await siteCall(linkUrl, "other", { method: "POST", body: form })).status, 403);
+  assert.equal((await siteCall(linkUrl, "owner", { method: "POST", body: form })).status, 200);
+  const linked = await device("/exchange", { verifier });
+  assert.equal(linked.status, 200);
+  assert.equal((await device("/exchange", { verifier })).status, 401);
+
+  const plan = await tool("propose_portfolio_update", {
+    expectedRevision: 0, operation: "plan.replace",
+    payload: { currency: "USD", monthlyBudget: "100", targets: [{ symbol: "VTI", basisPoints: 10000 }] },
+  });
+  assert.equal((await device("/portfolio", undefined, linked.body.token)).body.plan, null);
+  const planUrl = new URL(plan.reviewUrl).search;
+  const planProof = await approval("/review" + planUrl, "owner");
+  assert.equal((await siteCall("/review" + planUrl, "owner", { method: "POST", body: planProof })).status, 200);
+  assert.equal((await device("/portfolio", undefined, linked.body.token)).body.plan.monthlyBudget, "100");
+  assert.equal((await tool("get_investment_plan", {}, "other")).plan, null);
+
+  const imported = await device("/propose", {
+    expectedRevision: 1, operation: "transactions.import",
+    payload: { transactions: [{ reference: "integration-fixture", date: "2026-01-01",
+      type: "deposit", currency: "USD", amount: "1" }] },
+  }, linked.body.token);
+  assert.equal(imported.status, 200);
+  const importUrl = "/review?id=" + imported.body.id;
+  assert.equal((await tool("get_portfolio_transactions")).items.length, 0);
+  const importProof = await approval(importUrl, "owner");
+  for (let attempt = 0; attempt < 2; attempt++) {
+    assert.equal((await siteCall(importUrl, "owner", { method: "POST", body: importProof })).status, 200);
+  }
+  assert.equal((await tool("get_portfolio_transactions")).items[0].reference, "integration-fixture");
+  assert.equal((await tool("get_portfolio_overview")).revision, 2);
+
+  db.close();
+  db = new DatabaseSync(filename);
+  assert.equal((await tool("get_portfolio_overview")).revision, 2);
+  db.exec("UPDATE portfolio_devices SET access_expires = 0");
+  assert.equal((await device("/portfolio", undefined, linked.body.token)).status, 401);
+  const refresh = await device("/refresh", { refreshToken: linked.body.refreshToken });
+  assert.equal(refresh.status, 200);
+  assert.equal((await device("/refresh", { refreshToken: linked.body.refreshToken })).status, 401);
+  assert.equal((await device("/portfolio", undefined, refresh.body.token)).body.revision, 2);
+  assert.equal((await device("/revoke", {}, refresh.body.token)).status, 200);
+  assert.equal((await device("/refresh", { refreshToken: refresh.body.refreshToken })).status, 401);
+  console.log("Sites + relay integration passed: approvals, both directions, tenant isolation, restart, refresh and revocation");
+} finally {
+  globalThis.fetch = originalFetch;
+  db.close();
+  rmSync(directory, { recursive: true, force: true });
+}

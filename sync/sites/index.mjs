@@ -31,6 +31,59 @@ const relayTools = [
   },
 ];
 
+const portfolioReads = {
+  get_portfolio_overview: "Read portfolio revision, source, dates and record counts.",
+  get_portfolio_holdings: "Read the latest confirmed holdings snapshot without estimating missing prices.",
+  get_portfolio_transactions: "Read up to 100 saved transaction rows, with offset pagination.",
+  get_investment_plan: "Read the current saved monthly investment plan.",
+  get_saved_analyses: "Read up to 100 saved unverified analyses, with offset pagination.",
+};
+const paginationSchema = { offset: { type: "integer", minimum: 0 }, limit: { type: "integer", minimum: 1, maximum: 100 } };
+const paginatedTools = new Set(["get_portfolio_transactions", "get_saved_analyses"]);
+const portfolioTools = [
+  ...Object.entries(portfolioReads).map(([name, description]) => ({
+    name, description, inputSchema: {
+      type: "object", properties: paginatedTools.has(name) ? paginationSchema : {}, additionalProperties: false,
+    },
+  })),
+  {
+    name: "propose_portfolio_update",
+    description: "Stage an owner-reviewed update. Returns a private approval page. Read the latest revision before proposing. Review all holdings before replacing their snapshot.",
+    inputSchema: {
+      type: "object", additionalProperties: false, required: ["expectedRevision", "operation", "payload"],
+      properties: {
+        expectedRevision: { type: "integer", minimum: 0 },
+        operation: { enum: ["holdings.replace", "transactions.import", "analysis.save", "plan.replace"] },
+        payload: { type: "object", description: "A Blink sync operation payload. Use decimal strings and preserve currencies and sources." },
+      },
+    },
+  },
+];
+
+function portfolioEnabled(env) {
+  return env.BLINK_PORTFOLIO_ENABLED === "true" && !!env.BLINK_RELAY_ORIGIN && !!env.BLINK_SITE_KEY;
+}
+
+function paginated(args) {
+  return Object.keys(args).every(key => Object.hasOwn(paginationSchema, key)) &&
+    (args.offset === undefined || Number.isSafeInteger(args.offset) && args.offset >= 0) &&
+    (args.limit === undefined || Number.isInteger(args.limit) && args.limit >= 1 && args.limit <= 100);
+}
+
+function portfolioOutput(name, state, args) {
+  const { revision, holdings, transactions, analyses, plan } = state;
+  if (name === "get_portfolio_holdings") return { revision, holdings };
+  if (name === "get_investment_plan") return { revision, plan };
+  if (paginatedTools.has(name)) {
+    const items = name === "get_saved_analyses" ? analyses : transactions;
+    const { offset = 0, limit = 25 } = args;
+    return { revision, offset, count: items.length, items: items.slice(offset, offset + limit) };
+  }
+  return { revision, holdings: holdings?.holdings.length ?? 0, snapshotDate: holdings?.asOf ?? null,
+    snapshotSource: holdings?.source ?? null, transactions: transactions.length, analyses: analyses.length,
+    hasInvestmentPlan: plan !== null };
+}
+
 async function relayCall(env, subject, path, body) {
   const endpoint = new URL(path, env.BLINK_RELAY_ORIGIN);
   let response;
@@ -103,9 +156,10 @@ async function writeFixture(db, principal) {
 async function rpc(request, env, subject) {
   const db = env.DB;
   const useRelay = !!env.BLINK_RELAY_ORIGIN && !!env.BLINK_SITE_KEY;
-  const availableTools = useRelay ? [...tools, ...relayTools] : tools;
+  const availableTools = useRelay ? [...tools, ...relayTools] : [...tools];
+  if (portfolioEnabled(env)) availableTools.push(...portfolioTools);
   const length = Number(request.headers.get("Content-Length"));
-  if (length > 8192) return json({ error: "Request too large" }, 413);
+  if (length > 196608) return json({ error: "Request too large" }, 413);
   let input;
   try {
     const decoder = new TextDecoder("utf-8", { fatal: true });
@@ -116,7 +170,7 @@ async function rpc(request, env, subject) {
       const { done, value } = await reader.read();
       if (done) break;
       size += value.length;
-      if (size > 8192) {
+      if (size > 196608) {
         await reader.cancel();
         return json({ error: "Request too large" }, 413);
       }
@@ -138,8 +192,13 @@ async function rpc(request, env, subject) {
   const name = input.params?.name;
   const args = input.params?.arguments ?? {};
   const pairing = name === "approve_sync_test_device";
+  const proposal = name === "propose_portfolio_update";
   const validArgs = args && typeof args === "object" && !Array.isArray(args) &&
-    (pairing ? Object.keys(args).length === 1 && typeof args.challenge === "string" &&
+    (proposal ? Object.keys(args).length === 3 && Number.isSafeInteger(args.expectedRevision) &&
+      args.expectedRevision >= 0 && typeof args.operation === "string" &&
+      args.payload && typeof args.payload === "object" && !Array.isArray(args.payload)
+    : paginatedTools.has(name) ? paginated(args)
+    : pairing ? Object.keys(args).length === 1 && typeof args.challenge === "string" &&
       /^[A-Za-z0-9_-]{43}$/.test(args.challenge) : Object.keys(args).length === 0);
   if (!availableTools.some(tool => tool.name === name) || !validArgs) {
     return error(-32602, "Unknown tool or unexpected arguments");
@@ -148,7 +207,12 @@ async function rpc(request, env, subject) {
   const principal = { subject, client: "chatgpt", scopes: ["portfolio:read", "portfolio:write"] };
   try {
     let state;
-    if (useRelay) {
+    if (portfolioEnabled(env) && proposal) {
+      state = await relayCall(env, subject, "/site/v2/propose", args);
+      state.reviewUrl = new URL("/review?id=" + state.id, request.url).href;
+    } else if (portfolioEnabled(env) && Object.hasOwn(portfolioReads, name)) {
+      state = portfolioOutput(name, await relayCall(env, subject, "/site/v2/portfolio"), args);
+    } else if (useRelay) {
       const routes = {
         approve_sync_test_device: ["/site/approve", args],
         revoke_sync_test_devices: ["/site/revoke", {}],
@@ -214,14 +278,32 @@ async function validatePairingProof(request, secret, subject, challenge) {
     pairingMessage(subject, challenge, expires));
 }
 
-function pairingPage(challenge, expires, proof) {
+function pairingPage(challenge, expires, proof, production = false) {
   const accepted = challenge === null;
+  const target = production ? "/link" : "/pair-test";
+  const title = production ? "Link this Blink GPT device?" : "Approve this synthetic device test?";
   return new Response(`<!doctype html><html lang="en"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Blink GPT device test</title>
-<main><h1>${accepted ? "Device test approved" : "Approve this synthetic device test?"}</h1>
+<main><h1>${accepted ? (production ? "Device linked" : "Device test approved") : title}</h1>
 <p>${accepted ? "Return to Blink GPT to finish the test." : "Only approve a test you started from your Blink GPT device."}</p>
-${accepted ? "" : `<form method="post" action="/pair-test?challenge=${challenge}"><input type="hidden" name="expires" value="${expires}"><input type="hidden" name="proof" value="${proof}"><button type="submit">Approve synthetic test</button></form>`}
+${accepted ? "" : `<form method="post" action="${target}?challenge=${challenge}"><input type="hidden" name="expires" value="${expires}"><input type="hidden" name="proof" value="${proof}"><button type="submit">${production ? "Link device" : "Approve synthetic test"}</button></form>`}
+</main></html>`, { headers: { ...headers, "Content-Type": "text/html; charset=utf-8",
+    "Referrer-Policy": "no-referrer",
+    "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'; form-action 'self'" } });
+}
+
+function reviewPage(id, proposal, expires, proof) {
+  const escape = value => value.replace(/[&<>]/g, character => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[character]);
+  const details = proposal ? escape(JSON.stringify(proposal.request.payload, null, 2)) : "";
+  const title = !proposal || proposal.applied ? "Portfolio update approved" : "Review portfolio update";
+  return new Response(`<!doctype html><html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Blink GPT Review</title>
+<main><h1>${title}</h1>
+${proposal && !proposal.applied ? `<p>${escape(proposal.request.operation)} · Revision ${proposal.request.expectedRevision}</p>
+<pre>${details}</pre><form method="post" action="/review?id=${id}">
+<input type="hidden" name="expires" value="${expires}"><input type="hidden" name="proof" value="${proof}">
+<button type="submit">Approve this update</button></form>` : ""}
 </main></html>`, { headers: { ...headers, "Content-Type": "text/html; charset=utf-8",
     "Referrer-Policy": "no-referrer",
     "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'; form-action 'self'" } });
@@ -258,20 +340,39 @@ export default {
     if (!subject) return json({ error: "ChatGPT identity required" }, 401);
     const principal = { subject, client: "chatgpt", scopes: ["portfolio:read"] };
     try {
-      if (url.pathname === "/pair-test" && env.BLINK_RELAY_ORIGIN && env.BLINK_SITE_KEY) {
+      const production = url.pathname === "/link" && portfolioEnabled(env);
+      if (production || url.pathname === "/pair-test" && env.BLINK_RELAY_ORIGIN && env.BLINK_SITE_KEY) {
         const challenge = url.searchParams.get("challenge");
         if (!challenge || !/^[A-Za-z0-9_-]{43}$/.test(challenge)) return json({ error: "Invalid challenge" }, 400);
         if (request.method === "GET") {
           const expires = String(Math.floor(Date.now() / 1000) + 600);
-          const proof = await pairingProof(env.BLINK_SITE_KEY, subject, challenge, expires);
-          return pairingPage(challenge, expires, proof);
+          const proof = await pairingProof(env.BLINK_SITE_KEY, subject, production ? "link:" + challenge : challenge, expires);
+          return pairingPage(challenge, expires, proof, production);
         }
         if (request.method === "POST") {
-          if (!await validatePairingProof(request, env.BLINK_SITE_KEY, subject, challenge)) {
+          if (!await validatePairingProof(request, env.BLINK_SITE_KEY, subject, production ? "link:" + challenge : challenge)) {
             return json({ error: "Approval expired or invalid. Reopen the approval link." }, 403);
           }
-          await relayCall(env, subject, "/site/approve", { challenge });
-          return pairingPage(null);
+          await relayCall(env, subject, production ? "/site/v2/approve-device" : "/site/approve", { challenge });
+          return pairingPage(null, null, null, production);
+        }
+      }
+      if (url.pathname === "/review" && portfolioEnabled(env)) {
+        const id = url.searchParams.get("id");
+        if (!id || !/^[0-9a-f-]{36}$/.test(id)) return json({ error: "Invalid proposal" }, 400);
+        const action = "review:" + id;
+        if (request.method === "GET") {
+          const proposal = await relayCall(env, subject, "/site/v2/proposal", { id });
+          const expires = String(Math.floor(Date.now() / 1000) + 600);
+          const proof = await pairingProof(env.BLINK_SITE_KEY, subject, action, expires);
+          return reviewPage(id, proposal, expires, proof);
+        }
+        if (request.method === "POST") {
+          if (!await validatePairingProof(request, env.BLINK_SITE_KEY, subject, action)) {
+            return json({ error: "Approval expired or invalid. Reopen the review page." }, 403);
+          }
+          await relayCall(env, subject, "/site/v2/approve-proposal", { id });
+          return reviewPage(id);
         }
       }
       if (request.method === "GET" && ["/", "/api/v1/portfolio"].includes(url.pathname)) {

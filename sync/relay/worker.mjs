@@ -1,3 +1,6 @@
+import { approveProposal, bodyJson, loadProposal, portfolioSnapshot, proposePortfolio } from "./portfolio.mjs";
+import { approvePortfolioDevice, authenticatePortfolioDevice, issuePortfolioCredentials,
+  revokePortfolioDevice, revokePortfolioDevices } from "./sessions.mjs";
 import { readRecord } from "../core.mjs";
 import { read, writeFixture } from "../sites/index.mjs";
 
@@ -67,6 +70,27 @@ async function siteRequest(request, env, path, now) {
       !await sameSecret(request.headers.get("X-Blink-Site-Key"), env.BLINK_SITE_KEY)) {
     return json({ error: "Unauthorized" }, 401);
   }
+  if (path.startsWith("/site/v2/")) {
+    if (env.BLINK_PORTFOLIO_ENABLED !== "true") return json({ error: "Not found" }, 404);
+    const principal = { subject, client: "chatgpt", scopes: ["portfolio:read"] };
+    if (path === "/site/v2/portfolio" && request.method === "GET") return json(await portfolioSnapshot(env.DB, principal));
+    if (path === "/site/v2/approve-device" && request.method === "POST") {
+      return json(await approvePortfolioDevice(env.DB, subject, request, now));
+    }
+    if (path === "/site/v2/revoke-devices" && request.method === "POST") {
+      return json(await revokePortfolioDevices(env.DB, subject));
+    }
+    if (path === "/site/v2/propose" && request.method === "POST") {
+      return json(await proposePortfolio(env.DB, principal, await bodyJson(request), now));
+    }
+    if (path === "/site/v2/proposal" && request.method === "POST") {
+      return json(await loadProposal(env.DB, subject, (await bodyJson(request, 256)).id, now));
+    }
+    if (path === "/site/v2/approve-proposal" && request.method === "POST") {
+      return json(await approveProposal(env.DB, principal, (await bodyJson(request, 256)).id, now));
+    }
+    return json({ error: "Not found" }, 404);
+  }
   if (path === "/site/approve" && request.method === "POST") {
     const challenge = await parsePairing(request, "challenge");
     if (!challenge) return json({ error: "Invalid challenge" }, 400);
@@ -99,6 +123,27 @@ export default {
     const now = Math.floor(Date.now() / 1000);
     try {
       if (path.startsWith("/site/")) return await siteRequest(request, env, path, now);
+      if (path.startsWith("/device/v2/")) {
+        if (env.BLINK_PORTFOLIO_ENABLED !== "true") return json({ error: "Not found" }, 404);
+        if (path === "/device/v2/exchange" && request.method === "POST") {
+          return json(await issuePortfolioCredentials(env.DB, request, now, false));
+        }
+        if (path === "/device/v2/refresh" && request.method === "POST") {
+          return json(await issuePortfolioCredentials(env.DB, request, now, true));
+        }
+        const { subject, hash } = await authenticatePortfolioDevice(env.DB, request, now);
+        const principal = { subject, client: "android", scopes: ["portfolio:read"] };
+        if (path === "/device/v2/portfolio" && request.method === "GET") {
+          return json(await portfolioSnapshot(env.DB, principal));
+        }
+        if (path === "/device/v2/propose" && request.method === "POST") {
+          return json(await proposePortfolio(env.DB, principal, await bodyJson(request), now));
+        }
+        if (path === "/device/v2/revoke" && request.method === "POST") {
+          return json(await revokePortfolioDevice(env.DB, hash));
+        }
+        return json({ error: "Not found" }, 404);
+      }
       if (path === "/device/exchange" && request.method === "POST") {
         const verifier = await parsePairing(request, "verifier");
         if (!verifier) return json({ error: "Invalid verifier" }, 400);
@@ -125,8 +170,8 @@ export default {
       }
       return await fixtureRequest(request, path, env.DB, device.subject, "android");
     } catch (error) {
-      return error.status === 409 ? json({ error: "Concurrent change, retry" }, 409)
-        : json({ error: "Synchronization unavailable" }, 503);
+      if (error.status >= 400 && error.status < 500) return json({ error: error.message }, error.status);
+      return json({ error: "Synchronization unavailable" }, 503);
     }
   },
 };

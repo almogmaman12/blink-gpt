@@ -27,6 +27,11 @@ public class MainActivity extends Activity {
  LinearLayout root; ScrollView pageScroll; String tab="Home", exportPending=""; JSONObject data; ArrayList<Uri> images=new ArrayList<>();
  final ExecutorService io=Executors.newSingleThreadExecutor();
  boolean busy=false;
+ boolean portfolioSyncBusy=false;
+ @Override protected void onResume(){
+  super.onResume();
+  if(root!=null)new SyncPage(this).refreshOnResume();
+ }
  @Override public void onCreate(Bundle b){super.onCreate(b);getWindow().setStatusBarColor(BG);getWindow().setNavigationBarColor(BG);data=load();loadQuotes();if(getPreferences(0).getBoolean("secureWindow",false))getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);if(getPreferences(0).getBoolean("deviceLock",false)){authenticateLaunch();}else{screen("Home");handle(getIntent());}}
  @Override protected void onNewIntent(Intent i){super.onNewIntent(i);setIntent(i);if(root!=null)handle(i);}
  JSONObject load(){try{return new JSONObject(getPreferences(0).getString("portfolio","{}"));}catch(Exception e){return new JSONObject();}}
@@ -48,6 +53,7 @@ public class MainActivity extends Activity {
   else if(name.equals("Portfolio")){requestQuotes(false);ui.portfolioOverview();}
   else if(name.equals("Insights"))ui.insights();
   else if(name.equals("Migration preview"))ui.migrationPreview();
+  else if(name.equals("Portfolio sync"))new SyncPage(this).settings();
   else if(name.equals("Holdings")){requestQuotes(false);ui.holdings();}
   else if(name.equals("Activity"))ui.activity();
   else if(name.equals("Performance"))new ToolsPage(this).dashboard();
@@ -68,7 +74,7 @@ public class MainActivity extends Activity {
   if(tab.startsWith("Tool:"))screen("Tools");
   else if(Arrays.asList("Holdings","Activity","Performance","Plan").contains(tab))screen("Portfolio");
   else if(Arrays.asList("AI","Research","Tools").contains(tab))screen("Insights");
-  else if(tab.equals("Export")||tab.equals("Migration preview"))screen("Settings");
+  else if(tab.equals("Export")||tab.equals("Migration preview")||tab.equals("Portfolio sync"))screen("Settings");
   else if(!tab.equals("Home"))screen("Home");
   else super.onBackPressed();
  }

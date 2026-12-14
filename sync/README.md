@@ -31,3 +31,20 @@ The owner-private Sites deployment authenticates ChatGPT and the browser approva
 The debug APK includes a separate **Blink GPT Sync Test** launcher. The device generates its verifier locally. The browser opens the private approval page with only its SHA-256 challenge. After approval, **Finish linking** exchanges the verifier exactly once for a 15-minute bearer token. **Revoke this test session** invalidates that token. The test client keeps the credential in memory. The debug launcher is excluded from release APKs.
 
 Run `node sync/relay/worker.test.mjs` alongside the original tests. Local tests verify SQLite-backed atomic challenge exchange, session expiry and revocation, subject isolation, both write directions, and database reopen. They do not substitute for an authenticated device run against the live Site and Worker.
+
+## Shared portfolio routes
+
+The real portfolio uses a table distinct from synthetic fixtures. Enable
+`BLINK_PORTFOLIO_ENABLED=true` on both the relay and the private Site after
+applying the relay migrations. Devices pair through the authenticated Site and
+receive separately scoped access and rotating refresh credentials. The
+Android app keeps credentials and its offline snapshot encrypted with an
+Android Keystore key. The same Site user identifier scopes approvals, reads,
+and proposals. The relay accepts reviewed proposals only through an authenticated Site call.
+
+Android migration builds a restricted payload from the reviewed local rows.
+It hashes transaction references and discards fields outside the sync contract.
+Opening Migration preview reads only the local portfolio. Staging a migration
+requires an explicit confirmation that its contents will be sent for private
+review. The shared portfolio changes only after approval on the private Site.
+The local portfolio and the shared snapshot are displayed independently during migration.

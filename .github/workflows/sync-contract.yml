@@ -17,3 +17,4 @@ jobs:
       - run: node sync/roundtrip.test.mjs
       - run: node sync/sites/worker.test.mjs
       - run: node sync/relay/worker.test.mjs
+      - run: node sync/relay/integration.test.mjs

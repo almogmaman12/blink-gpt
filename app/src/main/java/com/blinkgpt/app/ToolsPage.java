@@ -141,6 +141,7 @@ final class ToolsPage {
  }
 
  void settings(){
+  a.button(a.root,"Portfolio sync",()->a.screen("Portfolio sync"));
   a.button(a.root,"Migration preview",()->a.screen("Migration preview"));
   LinearLayout c=a.card(a.root);a.label(c,"Privacy, backup & updates",21,FG,true);
   a.label(c,"Protect screenshots of this app using Android's secure window flag.",13,MUTED,false);a.button(c,p().getBoolean("secureWindow",false)?"Allow app screenshots":"Block app screenshots",()->{boolean next=!p().getBoolean("secureWindow",false);p().edit().putBoolean("secureWindow",next).apply();if(next)a.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);else a.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);a.screen("Settings");});

@@ -4,12 +4,7 @@ android {
  compileSdk 35
  defaultConfig {
   applicationId 'com.blinkgpt.app'
-  manifestPlaceholders = [blinkAppLabel: 'Blink GPT', blinkSyncTestEnabled: 'true']
-  if (providers.gradleProperty('migrationPreviewInstall').isPresent()) {
-   applicationIdSuffix '.migrationpreview'
-   manifestPlaceholders.blinkAppLabel = 'Blink GPT Migration Preview'
-   manifestPlaceholders.blinkSyncTestEnabled = 'false'
-  }
+  manifestPlaceholders = [blinkAppLabel: 'Blink GPT', blinkSyncTestEnabled: 'false']
   minSdk 26
   targetSdk 34
   versionCode 9

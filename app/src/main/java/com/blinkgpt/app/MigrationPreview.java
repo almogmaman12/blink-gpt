@@ -1,6 +1,8 @@
 package com.blinkgpt.app;
 
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
@@ -146,6 +148,45 @@ final class MigrationPreview {
         BigDecimal value = new BigDecimal(raw).stripTrailingZeros();
         return (signed || value.signum() >= 0) && value.scale() <= 12 &&
             value.precision() - value.scale() <= 18;
+    }
+
+    static JSONObject payload(JSONObject portfolio, boolean holdings) throws Exception {
+        Summary preview = inspect(portfolio);
+        JSONArray source = portfolio.optJSONArray(holdings ? "holdings" : "transactions");
+        int count = length(source);
+        if (count == 0 || count != (holdings ? preview.readyHoldings() : preview.readyTransactions())) {
+            throw new IllegalArgumentException("Resolve the flagged rows before starting migration.");
+        }
+        if (count > (holdings ? 500 : 1000)) {
+            throw new IllegalArgumentException("This import exceeds the single-review row limit.");
+        }
+        JSONArray normalized = new JSONArray();
+        for (int i = 0; i < count; i++) {
+            JSONObject input = source.getJSONObject(i);
+            JSONObject row = new JSONObject().put("currency", input.getString("currency"));
+            if (!input.isNull("symbol") && !input.optString("symbol").isEmpty()) {
+                row.put("symbol", input.getString("symbol"));
+            }
+            if (holdings) {
+                copyDecimals(input, row, "quantity", "value", "cost");
+            } else {
+                row.put("date", input.getString("date")).put("type", input.getString("type"));
+                byte[] bytes = MessageDigest.getInstance("SHA-256")
+                    .digest(("blink-import-v1:" + reference(input)).getBytes(StandardCharsets.UTF_8));
+                row.put("reference", "blink-v1-" + java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(bytes));
+                copyDecimals(input, row, "quantity", "amount", "averagePrice", "fee", "cashBalance");
+            }
+            normalized.put(row);
+        }
+        if (!holdings) return new JSONObject().put("transactions", normalized);
+        return new JSONObject().put("asOf", portfolio.getString("asOf"))
+            .put("source", "Blink GPT local import").put("holdings", normalized);
+    }
+
+    private static void copyDecimals(JSONObject input, JSONObject row, String... fields) throws Exception {
+        for (String field : fields) {
+            if (!input.isNull(field)) row.put(field, new BigDecimal(input.optString(field)).stripTrailingZeros().toPlainString());
+        }
     }
 
     private static void addIssue(List<Issue> issues, String section, int row, String reason) {

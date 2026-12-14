@@ -36,6 +36,7 @@ const portfolioReads = {
   get_portfolio_holdings: "Read the latest confirmed holdings snapshot without estimating missing prices.",
   get_portfolio_transactions: "Read up to 100 saved transaction rows, with offset pagination.",
   get_portfolio_performance: "Compare recorded starting and ending holdings valuations by currency. Explains whether account return can be calculated from available data.",
+  get_portfolio_concentration: "Read single-security weights and coverage from the latest disclosed holdings values, grouped by currency.",
   get_portfolio_history: "Read dated holdings valuation snapshots by currency. Values exclude unrecorded cash and do not represent investment returns.",
   get_investor_workspace: "Read the saved investor profile, watchlist, calendar, goals and journal.",
   get_portfolio_data_quality: "Check missing currencies, prices, costs and transaction amounts.",
@@ -193,6 +194,24 @@ function cashActivity(transactions) {
   };
 }
 
+function concentration(snapshot) {
+  const currencies = [];
+  const rows = snapshot?.holdings ?? [];
+  for (const currency of ["USD", "ILS"]) {
+    const known = rows.filter(row => row.currency === currency && row.value != null);
+    const total = known.reduce((sum, row) => sum + scaledDecimal(row.value), 0n);
+    if (total <= 0n) continue;
+    const positions = known.map(row => ({ symbol: row.symbol, value: row.value,
+      basisPoints: Number((scaledDecimal(row.value) * 10000n + total / 2n) / total) }))
+      .sort((a, b) => b.basisPoints - a.basisPoints || a.symbol.localeCompare(b.symbol));
+    currencies.push({ currency, disclosedValue: decimalString(total),
+      positions, missingValueCount: rows.filter(row => row.currency === currency && row.value == null).length });
+  }
+  return { asOf: snapshot?.asOf ?? null, source: snapshot?.source ?? null, currencies,
+    unknownCurrencyCount: rows.filter(row => row.currency === "UNKNOWN").length,
+    coverage: "Weights use reported securities values in each currency. Cash, positions without values and look-through exposures are excluded." };
+}
+
 function holdingsPerformance(history) {
   const valuations = [];
   for (const currency of ["USD", "ILS"]) {
@@ -252,6 +271,7 @@ function portfolioOutput(name, state, args) {
   const { revision, holdings, transactions, analyses, plan } = state;
   if (name === "get_portfolio_holdings") return { revision, holdings };
   if (name === "get_investor_workspace") return { revision, workspace: state.workspace ?? null };
+  if (name === "get_portfolio_concentration") return { revision, ...concentration(holdings) };
   if (name === "get_portfolio_performance") return { revision, ...holdingsPerformance(state.holdingsHistory ?? []) };
   if (name === "get_portfolio_history") return { revision, snapshots: state.holdingsHistory ?? [] };
   if (name === "get_portfolio_data_quality") {

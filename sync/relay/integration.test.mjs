@@ -135,6 +135,10 @@ try {
     method: "POST", body: await approval(holdingsUrl, "owner"),
   })).status, 200);
   assert.equal((await tool("get_portfolio_history")).snapshots[0].totals.USD, "0.3");
+  const concentration = await tool("get_portfolio_concentration");
+  assert.equal(concentration.currencies[0].disclosedValue, "0.3");
+  assert.deepEqual(concentration.currencies[0].positions.map(row => [row.symbol, row.basisPoints]),
+    [["VXUS", 6667], ["VTI", 3333]]);
   assert.equal((await tool("get_portfolio_data_quality")).holdingsWithoutCost, 2);
 
   const workspace = await tool("propose_portfolio_update", {

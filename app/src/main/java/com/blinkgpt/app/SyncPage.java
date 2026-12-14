@@ -319,34 +319,21 @@ final class SyncPage {
     private String proposalDetails(String operation, JSONObject payload) {
         StringBuilder text = new StringBuilder();
         if (operation.equals("holdings.replace")) {
-            text.append(activity.local("Snapshot date")).append(": ").append(payload.optString("asOf")).append('
-');
-            text.append(activity.local("Source")).append(": ").append(payload.optString("source")).append("
-
-");
+            text.append(activity.local("Snapshot date")).append(": ").append(payload.optString("asOf")).append('\n');
+            text.append(activity.local("Source")).append(": ").append(payload.optString("source")).append("\n\n");
         } else if (operation.equals("plan.replace")) {
             text.append(activity.local("Monthly investment plan")).append(": ")
-                .append(payload.optString("currency")).append(' ').append(payload.optString("monthlyBudget")).append("
-
-");
+                .append(payload.optString("currency")).append(' ').append(payload.optString("monthlyBudget")).append("\n\n");
             JSONArray excluded = payload.optJSONArray("excluded");
             if (excluded != null) text.append(activity.local("Excluded tickers")).append(": ")
-                .append(arrayText(excluded)).append("
-
-");
+                .append(arrayText(excluded)).append("\n\n");
         } else if (operation.equals("analysis.save")) {
-            text.append(payload.optString("asOf")).append(" · ").append(activity.local("Unverified analysis")).append("
-
-");
-            text.append(payload.optString("summary")).append("
-
-");
+            text.append(payload.optString("asOf")).append(" · ").append(activity.local("Unverified analysis")).append("\n\n");
+            text.append(payload.optString("summary")).append("\n\n");
             for (String field : new String[]{"findings", "risks", "actions", "sources"}) {
                 JSONArray entries = payload.optJSONArray(field);
                 if (entries != null && entries.length() > 0) text.append(activity.local(field))
-                    .append(": ").append(arrayText(entries)).append("
-
-");
+                    .append(": ").append(arrayText(entries)).append("\n\n");
             }
             return text.toString();
         }
@@ -381,8 +368,7 @@ final class SyncPage {
                 } else text.append(row.optString(key));
                 first = false;
             }
-            text.append('
-');
+            text.append('\n');
         }
         return text.toString();
     }
@@ -391,26 +377,21 @@ final class SyncPage {
         JSONObject profile = payload.optJSONObject("profile");
         if (profile != null) for (String field : new String[]{"baseCurrency", "horizon", "riskPreference"}) {
             if (!profile.isNull(field)) text.append(activity.local(field)).append(": ")
-                .append(profile.optString(field)).append('
-');
+                .append(profile.optString(field)).append('\n');
         }
         JSONArray watchlist = payload.optJSONArray("watchlist");
-        if (watchlist != null) text.append(activity.local("Watchlist")).append(": ").append(arrayText(watchlist)).append('
-');
+        if (watchlist != null) text.append(activity.local("Watchlist")).append(": ").append(arrayText(watchlist)).append('\n');
         for (String section : new String[]{"calendar", "goals", "journal"}) {
             JSONArray rows = payload.optJSONArray(section);
             if (rows == null || rows.length() == 0) continue;
-            text.append('
-').append(activity.local(section)).append('
-');
+            text.append('\n').append(activity.local(section)).append('\n');
             for (int i = 0; i < rows.length(); i++) {
                 JSONObject row = rows.optJSONObject(i);
                 if (row == null) continue;
                 for (String key : new String[]{"date", "title", "source", "currency", "targetAmount", "targetDate", "text"}) {
                     if (!row.isNull(key)) text.append(row.optString(key)).append(' ');
                 }
-                text.append('
-');
+                text.append('\n');
             }
         }
     }

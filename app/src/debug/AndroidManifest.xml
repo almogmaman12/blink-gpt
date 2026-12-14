@@ -1,5 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <application>
+    <application android:networkSecurityConfig="@xml/blink_debug_network">
         <activity android:name=".SyntheticSyncActivity"
             android:exported="true" android:enabled="${blinkSyncTestEnabled}" android:label="Blink GPT Sync Test">
             <intent-filter>

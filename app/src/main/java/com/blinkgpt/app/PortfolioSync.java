@@ -26,8 +26,14 @@ final class PortfolioSync {
     private static final String ALIAS = "blink-portfolio-sync";
     private static final Object LOCK = new Object();
     private final SharedPreferences storage;
+    private final String relayOrigin;
 
     PortfolioSync(Context context) {
+        this(context, RELAY);
+    }
+
+    PortfolioSync(Context context, String relayOrigin) {
+        this.relayOrigin = relayOrigin;
         storage = context.getSharedPreferences("portfolio-sync", Context.MODE_PRIVATE);
     }
 
@@ -122,8 +128,8 @@ final class PortfolioSync {
         return call(path, body, session.getString("token"));
     }
 
-    private static JSONObject call(String path, JSONObject body, String token) throws Exception {
-        HttpURLConnection connection = (HttpURLConnection) new URL(RELAY + "/device/v2" + path).openConnection();
+    private JSONObject call(String path, JSONObject body, String token) throws Exception {
+        HttpURLConnection connection = (HttpURLConnection) new URL(relayOrigin + "/device/v2" + path).openConnection();
         try {
             connection.setInstanceFollowRedirects(false);
             connection.setConnectTimeout(10000);

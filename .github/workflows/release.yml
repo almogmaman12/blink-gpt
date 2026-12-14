@@ -3,7 +3,7 @@ on:
   push:
     tags: ['v*']
     branches: [main]
-    paths: ['app/build.gradle']
+    paths: ['app/build.gradle', '.github/workflows/release.yml']
   workflow_dispatch:
 concurrency:
   group: blink-signed-release
@@ -89,17 +89,24 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Install and launch the signed release
+      - name: Verify isolated Android instrumentation
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 30
           arch: x86_64
           target: google_apis
+          avd-name: blink-debug-instrumentation
           disable-animations: true
-          script: |
-            bash sync/relay/run-emulator-tests.sh
-            adb uninstall com.blinkgpt.app
-            bash sync/relay/smoke-signed-apk.sh Blink-GPT.apk Blink-GPT-previous.apk
+          script: bash sync/relay/run-emulator-tests.sh
+      - name: Verify in-place signed upgrade on a fresh emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          arch: x86_64
+          target: google_apis
+          avd-name: blink-signed-upgrade
+          disable-animations: true
+          script: bash sync/relay/smoke-signed-apk.sh Blink-GPT.apk Blink-GPT-previous.apk
       - name: Keep signed APK for delivery
         if: github.ref == 'refs/heads/main'
         uses: actions/upload-artifact@v4

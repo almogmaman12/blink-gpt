@@ -165,6 +165,16 @@ try {
   assert.equal(funds.disclosedOverlapBasisPoints, 3000);
   assert.equal(funds.completeCoverage, false);
   assert.equal((await tool("get_portfolio_performance")).investmentReturn, null);
+  const monthly = await tool("submit_monthly_investment_plan", {
+    currency: "USD", monthlyBudget: 100, targets: [
+      { symbol: "vti", percent: 60 }, { symbol: "VXUS", percent: 40 },
+    ], excluded: ["NVDA"],
+  });
+  assert.equal(monthly.expectedRevision, 4);
+  assert.equal(monthly.operation, "plan.replace");
+  const monthlyPreview = await siteCall("/review?id=" + monthly.id, "owner");
+  assert.match(await monthlyPreview.text(), /6000/);
+  assert.equal((await tool("get_investment_plan")).plan.monthlyBudget, "100");
   assert.equal((await tool("verify_synthetic_sync")).verified, true);
   for (const table of ["portfolios", "portfolio_proposals", "portfolio_devices"]) {
     assert.equal(db.prepare("SELECT count(*) AS rows FROM " + table + " WHERE subject LIKE 'blink-check:%'").get().rows, 0);

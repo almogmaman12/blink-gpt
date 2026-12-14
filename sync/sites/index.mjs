@@ -126,6 +126,22 @@ const portfolioTools = [
     },
   },
   {
+    name: "submit_monthly_investment_plan",
+    description: "Send a monthly plan for the owner's approval in Blink GPT. Use this for plan updates. Percentages must add to 100. Approval saves a plan and never executes trades.",
+    inputSchema: {
+      type: "object", additionalProperties: false, required: ["currency", "monthlyBudget", "targets"],
+      properties: {
+        currency: { type: "string", enum: ["USD", "ILS"] },
+        monthlyBudget: { type: "number", minimum: 0.01, maximum: 1000000000 },
+        targets: { type: "array", minItems: 1, maxItems: 100, items: {
+          type: "object", additionalProperties: false, required: ["symbol", "percent"],
+          properties: { symbol: { type: "string" }, percent: { type: "number", minimum: 0.01, maximum: 100 } },
+        } },
+        excluded: { type: "array", maxItems: 100, items: { type: "string" } },
+      },
+    },
+  },
+  {
     name: "propose_portfolio_update",
     description: "Stage an owner-reviewed update. Returns a private approval page. Read the latest revision before proposing. Review all holdings before replacing their snapshot.",
     inputSchema: {
@@ -138,6 +154,39 @@ const portfolioTools = [
     },
   },
 ];
+
+function monthlyPlan(args) {
+  const invalid = message => { throw Object.assign(new Error(message), { status: 400 }); };
+  const cents = value => {
+    const exact = value * 100;
+    const rounded = Math.round(exact);
+    return Number.isSafeInteger(rounded) && Math.abs(exact - rounded) < 0.0001 ? rounded : null;
+  };
+  if (!["USD", "ILS"].includes(args.currency) || typeof args.monthlyBudget !== "number" ||
+      args.monthlyBudget <= 0 || args.monthlyBudget > 1000000000 || cents(args.monthlyBudget) === null) {
+    invalid("Enter a positive USD or ILS budget with up to two decimal places.");
+  }
+  if (!Array.isArray(args.targets) || args.targets.length === 0 || args.targets.length > 100 ||
+      (args.excluded !== undefined && (!Array.isArray(args.excluded) || args.excluded.length > 100))) {
+    invalid("Provide one or more target allocations.");
+  }
+  const symbol = value => {
+    const normalized = typeof value === "string" ? value.trim().toUpperCase() : "";
+    if (!/^[A-Z0-9][A-Z0-9.-]{0,19}$/.test(normalized)) invalid("Enter valid ticker symbols.");
+    return normalized;
+  };
+  const targets = args.targets.map(row => {
+    if (!row || typeof row.percent !== "number" || row.percent <= 0 || row.percent > 100 ||
+        cents(row.percent) === null) invalid("Use positive percentages with up to two decimal places.");
+    return { symbol: symbol(row.symbol), basisPoints: cents(row.percent) };
+  });
+  if (targets.reduce((sum, target) => sum + target.basisPoints, 0) !== 10000 ||
+      new Set(targets.map(target => target.symbol)).size !== targets.length) {
+    invalid("Use unique tickers and percentages totaling 100.");
+  }
+  return { currency: args.currency, monthlyBudget: args.monthlyBudget.toFixed(2), targets,
+    excluded: (args.excluded ?? []).map(symbol) };
+}
 
 function portfolioEnabled(env) {
   return env.BLINK_PORTFOLIO_ENABLED === "true" && !!env.BLINK_RELAY_ORIGIN && !!env.BLINK_SITE_KEY;
@@ -404,11 +453,13 @@ async function rpc(request, env, subject) {
   const args = input.params?.arguments ?? {};
   const pairing = name === "approve_sync_test_device";
   const proposal = name === "propose_portfolio_update";
+  const planSubmission = name === "submit_monthly_investment_plan";
   const fundComparison = name === "compare_etf_holdings";
   const validArgs = args && typeof args === "object" && !Array.isArray(args) &&
     (proposal ? Object.keys(args).length === 3 && Number.isSafeInteger(args.expectedRevision) &&
       args.expectedRevision >= 0 && typeof args.operation === "string" &&
       args.payload && typeof args.payload === "object" && !Array.isArray(args.payload)
+    : planSubmission ? Object.keys(args).every(key => ["currency", "monthlyBudget", "targets", "excluded"].includes(key))
     : fundComparison ? Object.keys(args).length === 2 && Object.hasOwn(args, "left") && Object.hasOwn(args, "right")
     : paginatedTools.has(name) ? paginated(args)
     : pairing ? Object.keys(args).length === 1 && typeof args.challenge === "string" &&
@@ -424,8 +475,14 @@ async function rpc(request, env, subject) {
       state = await verifySyntheticSync(env);
     } else if (portfolioEnabled(env) && fundComparison) {
       state = compareFunds(args);
-    } else if (portfolioEnabled(env) && proposal) {
-      state = await relayCall(env, subject, "/site/v2/propose", args);
+    } else if (portfolioEnabled(env) && (proposal || planSubmission)) {
+      let update = args;
+      if (planSubmission) {
+        const payload = monthlyPlan(args);
+        const snapshot = await relayCall(env, subject, "/site/v2/portfolio");
+        update = { operation: "plan.replace", expectedRevision: snapshot.revision, payload };
+      }
+      state = await relayCall(env, subject, "/site/v2/propose", update);
       state.reviewUrl = new URL("/review?id=" + state.id, request.url).href;
     } else if (portfolioEnabled(env) && Object.hasOwn(portfolioReads, name)) {
       state = portfolioOutput(name, await relayCall(env, subject, "/site/v2/portfolio"), args);

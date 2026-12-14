@@ -35,6 +35,7 @@ const portfolioReads = {
   get_portfolio_overview: "Read portfolio revision, source, dates and record counts.",
   get_portfolio_holdings: "Read the latest confirmed holdings snapshot without estimating missing prices.",
   get_portfolio_transactions: "Read up to 100 saved transaction rows, with offset pagination.",
+  get_portfolio_performance: "Compare recorded starting and ending holdings valuations by currency. Explains whether account return can be calculated from available data.",
   get_portfolio_history: "Read dated holdings valuation snapshots by currency. Values exclude unrecorded cash and do not represent investment returns.",
   get_investor_workspace: "Read the saved investor profile, watchlist, calendar, goals and journal.",
   get_portfolio_data_quality: "Check missing currencies, prices, costs and transaction amounts.",
@@ -50,6 +51,23 @@ const portfolioTools = [
       type: "object", properties: paginatedTools.has(name) ? paginationSchema : {}, additionalProperties: false,
     },
   })),
+  {
+    name: "compare_etf_holdings",
+    description: "Calculate weight overlap from two cited, dated fund holdings disclosures. Use stable security IDs shared across both disclosures. Supply reported weights in basis points without renormalizing missing holdings.",
+    inputSchema: {
+      type: "object", required: ["left", "right"], additionalProperties: false,
+      properties: Object.fromEntries(["left", "right"].map(key => [key, {
+        type: "object", required: ["symbol", "asOf", "source", "positions"], additionalProperties: false,
+        properties: {
+          symbol: { type: "string" }, asOf: { type: "string" }, source: { type: "string" },
+          positions: { type: "array", maxItems: 1500, items: {
+            type: "object", required: ["securityId", "basisPoints"], additionalProperties: false,
+            properties: { securityId: { type: "string" }, basisPoints: { type: "integer", minimum: 0, maximum: 10000 } },
+          } },
+        },
+      }])),
+    },
+  },
   {
     name: "propose_portfolio_update",
     description: "Stage an owner-reviewed update. Returns a private approval page. Read the latest revision before proposing. Review all holdings before replacing their snapshot.",
@@ -119,10 +137,66 @@ function cashActivity(transactions) {
   };
 }
 
+function holdingsPerformance(history) {
+  const valuations = [];
+  for (const currency of ["USD", "ILS"]) {
+    const dated = history.filter(snapshot => snapshot.missing === 0 && snapshot.totals[currency] != null);
+    if (dated.length < 2) continue;
+    const first = dated[0];
+    const last = dated.at(-1);
+    valuations.push({ currency, firstDate: first.asOf, lastDate: last.asOf,
+      firstValue: first.totals[currency], lastValue: last.totals[currency],
+      difference: decimalString(scaledDecimal(last.totals[currency]) - scaledDecimal(first.totals[currency])) });
+  }
+  return { valuations, investmentReturn: null,
+    coverage: "Holdings snapshots alone cannot establish account return. They can omit cash and reflect contributions, withdrawals and position changes." };
+}
+
+function fundDisclosure(input) {
+  if (!input || typeof input !== "object" || !/^[A-Z0-9][A-Z0-9.-]{0,19}$/.test(input.symbol ?? "") ||
+      typeof input.source !== "string" || !input.source.trim() || input.source.length > 1000 ||
+      !/^\d{4}-\d{2}-\d{2}$/.test(input.asOf ?? "") || !Number.isFinite(Date.parse(input.asOf)) ||
+      new Date(input.asOf).toISOString().slice(0, 10) !== input.asOf ||
+      !Array.isArray(input.positions) || input.positions.length === 0 || input.positions.length > 1500) return null;
+  const weights = new Map();
+  let coverage = 0;
+  for (const row of input.positions) {
+    if (!row || typeof row.securityId !== "string" || !/^[A-Z0-9][A-Z0-9._:-]{0,39}$/.test(row.securityId) ||
+        !Number.isInteger(row.basisPoints) || row.basisPoints < 0 || row.basisPoints > 10000 ||
+        weights.has(row.securityId)) return null;
+    weights.set(row.securityId, row.basisPoints);
+    coverage += row.basisPoints;
+  }
+  if (coverage > 10000) return null;
+  return { symbol: input.symbol, asOf: input.asOf, source: input.source, weights, coverage };
+}
+
+function compareFunds(args) {
+  const left = fundDisclosure(args.left);
+  const right = fundDisclosure(args.right);
+  if (!left || !right) throw Object.assign(new Error("Invalid or duplicate fund weights. Provide dated, cited disclosures with unique IDs and weights totaling at most 10000 basis points."), { status: 400 });
+  const shared = [];
+  let overlap = 0;
+  for (const [securityId, weight] of left.weights) {
+    const basisPoints = Math.min(weight, right.weights.get(securityId) ?? 0);
+    if (basisPoints > 0) {
+      overlap += basisPoints;
+      shared.push({ securityId, basisPoints });
+    }
+  }
+  shared.sort((a, b) => b.basisPoints - a.basisPoints || a.securityId.localeCompare(b.securityId));
+  const describe = ({ symbol, asOf, source, coverage }) => ({ symbol, asOf, source, coverageBasisPoints: coverage });
+  return { left: describe(left), right: describe(right), disclosedOverlapBasisPoints: overlap,
+    sharedCount: shared.length, largestSharedPositions: shared.slice(0, 50),
+    completeCoverage: left.coverage === 10000 && right.coverage === 10000,
+    sameDisclosureDate: left.asOf === right.asOf };
+}
+
 function portfolioOutput(name, state, args) {
   const { revision, holdings, transactions, analyses, plan } = state;
   if (name === "get_portfolio_holdings") return { revision, holdings };
   if (name === "get_investor_workspace") return { revision, workspace: state.workspace ?? null };
+  if (name === "get_portfolio_performance") return { revision, ...holdingsPerformance(state.holdingsHistory ?? []) };
   if (name === "get_portfolio_history") return { revision, snapshots: state.holdingsHistory ?? [] };
   if (name === "get_portfolio_data_quality") {
     const positions = holdings?.holdings ?? [];
@@ -254,10 +328,12 @@ async function rpc(request, env, subject) {
   const args = input.params?.arguments ?? {};
   const pairing = name === "approve_sync_test_device";
   const proposal = name === "propose_portfolio_update";
+  const fundComparison = name === "compare_etf_holdings";
   const validArgs = args && typeof args === "object" && !Array.isArray(args) &&
     (proposal ? Object.keys(args).length === 3 && Number.isSafeInteger(args.expectedRevision) &&
       args.expectedRevision >= 0 && typeof args.operation === "string" &&
       args.payload && typeof args.payload === "object" && !Array.isArray(args.payload)
+    : fundComparison ? Object.keys(args).length === 2 && Object.hasOwn(args, "left") && Object.hasOwn(args, "right")
     : paginatedTools.has(name) ? paginated(args)
     : pairing ? Object.keys(args).length === 1 && typeof args.challenge === "string" &&
       /^[A-Za-z0-9_-]{43}$/.test(args.challenge) : Object.keys(args).length === 0);
@@ -268,7 +344,9 @@ async function rpc(request, env, subject) {
   const principal = { subject, client: "chatgpt", scopes: ["portfolio:read", "portfolio:write"] };
   try {
     let state;
-    if (portfolioEnabled(env) && proposal) {
+    if (portfolioEnabled(env) && fundComparison) {
+      state = compareFunds(args);
+    } else if (portfolioEnabled(env) && proposal) {
       state = await relayCall(env, subject, "/site/v2/propose", args);
       state.reviewUrl = new URL("/review?id=" + state.id, request.url).href;
     } else if (portfolioEnabled(env) && Object.hasOwn(portfolioReads, name)) {
@@ -293,7 +371,7 @@ async function rpc(request, env, subject) {
 }
 
 function errorMessage(cause) {
-  return cause.status === 409 ? cause.message : "Synchronization unavailable";
+  return cause.status === 400 || cause.status === 409 ? cause.message : "Synchronization unavailable";
 }
 
 async function pairingKey(secret) {

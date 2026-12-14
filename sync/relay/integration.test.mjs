@@ -148,6 +148,15 @@ try {
   })).status, 200);
   assert.deepEqual((await tool("get_investor_workspace")).workspace.watchlist, ["VTI"]);
   assert.equal((await tool("get_investor_workspace", {}, "other")).workspace, null);
+  const funds = await tool("compare_etf_holdings", {
+    left: { symbol: "TESTA", asOf: "2026-01-01", source: "Synthetic A",
+      positions: [{ securityId: "TEST1", basisPoints: 4000 }, { securityId: "TEST2", basisPoints: 6000 }] },
+    right: { symbol: "TESTB", asOf: "2026-01-01", source: "Synthetic B",
+      positions: [{ securityId: "TEST1", basisPoints: 3000 }, { securityId: "TEST3", basisPoints: 5000 }] },
+  });
+  assert.equal(funds.disclosedOverlapBasisPoints, 3000);
+  assert.equal(funds.completeCoverage, false);
+  assert.equal((await tool("get_portfolio_performance")).investmentReturn, null);
   console.log("Sites + relay integration passed: approvals, both directions, tenant isolation, restart, refresh and revocation");
 } finally {
   globalThis.fetch = originalFetch;

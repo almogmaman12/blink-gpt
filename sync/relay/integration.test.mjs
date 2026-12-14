@@ -188,6 +188,22 @@ try {
     assert.equal(db.prepare("SELECT count(*) AS rows FROM " + table + " WHERE subject LIKE 'blink-check:%'").get().rows, 0);
   }
   assert.equal((await tool("get_portfolio_overview")).revision, 5);
+  const partial = await tool("propose_portfolio_update", {
+    expectedRevision: 5, operation: "holdings.merge", payload: {
+      asOf: "2026-01-02", source: "Synthetic single holding", holdings: [{symbol:"VTI", currency:"USD", value:"1.2"}],
+    },
+  });
+  const partialUrl = "/review?id=" + partial.id;
+  assert.equal((await siteCall(partialUrl, "owner", {
+    method: "POST", body: await approval(partialUrl, "owner"),
+  })).status, 200);
+  const reconciled = (await tool("get_portfolio_holdings")).holdings;
+  assert.equal(reconciled.partial, true);
+  assert.equal(reconciled.holdings.length, 2);
+  assert.equal(reconciled.holdings.find(row=>row.symbol==="VTI").quantity, "1");
+  assert.equal(reconciled.holdings.find(row=>row.symbol==="VXUS").valueAsOf, "2026-01-01");
+  assert.equal((await tool("get_portfolio_history")).snapshots.length, 1);
+  assert.equal((await tool("get_investment_plan")).plan.monthlyBudget, "120.00");
   console.log("Sites + relay integration passed: approvals, both directions, tenant isolation, restart, refresh and revocation");
 } finally {
   globalThis.fetch = originalFetch;

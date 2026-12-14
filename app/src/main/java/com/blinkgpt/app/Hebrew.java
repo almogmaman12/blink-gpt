@@ -376,6 +376,11 @@ final class Hebrew {
   words.put("Change after deposits and credits","שינוי בניכוי הפקדות וזיכויים");
   words.put("Estimated change · not a rate of return","שינוי משוער, לא תשואה באחוזים");
   words.put("Prices as of","מחירים נכון ל־");
+  words.put("Based on incomplete or differently dated holdings","מבוסס על החזקות חלקיות או מתאריכים שונים");
+  words.put("Reported by broker","לפי דיווח הברוקר");
+  words.put("Daily change","שינוי יומי");
+  words.put("Change since purchase","שינוי מאז הרכישה");
+  words.put("Recorded value","שווי מתועד");
   words.put("As of","נכון ל־");
   words.put("Based on saved trades and available prices","לפי העסקאות והמחירים הזמינים");
   words.put("Some positions have no matching valuation","לחלק מההחזקות אין מחיר מתאים");

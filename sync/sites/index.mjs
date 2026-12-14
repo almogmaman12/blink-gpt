@@ -161,12 +161,12 @@ const portfolioTools = [
   },
   {
     name: "propose_portfolio_update",
-    description: "Stage an owner-reviewed update. Returns a private approval page. Read the latest revision before proposing. For holdings.replace include asOf (YYYY-MM-DD), source, and every holding with symbol, currency, quantity and value as decimal strings (null when not visible), and cost as decimal string or null. At least quantity or recorded value is required. Never infer missing quantities or transactions.",
+    description: "Stage an owner-reviewed update. Returns a private approval page. Read the latest revision before proposing. Only use holdings.replace for a reviewed full portfolio snapshot; use holdings.merge for one position or a partial view. For either include asOf (YYYY-MM-DD), source, and every holding with symbol, currency, quantity and value as decimal strings (null when not visible), and cost as decimal string or null. At least quantity or recorded value is required. Never infer missing quantities or transactions. Full snapshots may include metrics with currency and recorded securitiesValue, dailyChange, dailyChangePercent, sincePurchaseChange, and sincePurchasePercent as decimal strings; omit unobserved fields.",
     inputSchema: {
       type: "object", additionalProperties: false, required: ["expectedRevision", "operation", "payload"],
       properties: {
         expectedRevision: { type: "integer", minimum: 0 },
-        operation: { enum: ["holdings.replace", "transactions.import", "analysis.save", "plan.replace", "workspace.replace"] },
+        operation: { enum: ["holdings.replace", "holdings.merge", "transactions.import", "analysis.save", "plan.replace", "workspace.replace"] },
         payload: { type: "object", description: "A Blink sync operation payload. Use decimal strings and preserve currencies and sources." },
       },
     },
@@ -342,7 +342,7 @@ function compareFunds(args) {
 
 function portfolioOutput(name, state, args) {
   const { revision, holdings, transactions, analyses, plan } = state;
-  if (name === "get_portfolio_holdings") return { revision, holdings };
+  if (name === "get_portfolio_holdings") return { revision, holdings, recordedMetrics: state.holdingsMetrics ?? null };
   if (name === "get_investor_workspace") return { revision, workspace: state.workspace ?? null };
   if (name === "get_portfolio_concentration") return { revision, ...concentration(holdings) };
   if (name === "get_portfolio_performance") return { revision, ...holdingsPerformance(state.holdingsHistory ?? []) };
@@ -350,6 +350,7 @@ function portfolioOutput(name, state, args) {
   if (name === "get_portfolio_data_quality") {
     const positions = holdings?.holdings ?? [];
     return { revision, missingSnapshot: holdings === null,
+      partialSnapshot: holdings?.partial === true, mixedRecordedValuationDates: holdings?.mixedValuations === true,
       holdingsWithoutCurrency: positions.filter(row => row.currency === "UNKNOWN").length,
       holdingsWithoutValue: positions.filter(row => row.value == null).length,
       holdingsWithoutCost: positions.filter(row => row.cost == null).length,
@@ -391,7 +392,7 @@ async function relayCall(env, subject, path, body) {
   if (!response.ok) {
     console.error("Blink relay returned HTTP", response.status);
     // Only expose fixed validation/conflict messages; never forward arbitrary upstream content.
-    const safeMessages = new Set(["Unknown or invalid fields", "Expected decimal string", "Invalid text", "Unsupported currency", "Invalid symbol", "Invalid date", "Invalid list", "Duplicate position", "Holding requires a quantity or recorded value", "Trade needs symbol and quantity", "Invalid transaction type", "Conflicting transaction reference", "Portfolio changed. Refresh the proposal.", "Revision conflict; refresh and review", "Too many pending proposals", "Unsupported portfolio operation"]);
+    const safeMessages = new Set(["Unknown or invalid fields", "Expected decimal string", "Invalid text", "Unsupported currency", "Invalid symbol", "Invalid date", "Invalid list", "Duplicate position", "Holding requires a quantity or recorded value", "Partial holdings import is empty", "No recorded portfolio measurements", "Snapshot is older than the saved holdings", "Trade needs symbol and quantity", "Invalid transaction type", "Conflicting transaction reference", "Portfolio changed. Refresh the proposal.", "Revision conflict; refresh and review", "Too many pending proposals", "Unsupported portfolio operation"]);
     let detail = "";
     try { const body = await response.json(); if (safeMessages.has(body?.error)) detail = body.error; } catch {}
     throw Object.assign(new Error(detail || "Relay request rejected (HTTP " + response.status + ")"), { status: response.status });

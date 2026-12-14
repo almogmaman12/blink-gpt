@@ -18,9 +18,9 @@ final class CloudDashboard {
  static boolean known(String c){return "USD".equals(c)||"ILS".equals(c);}
  static String money(BigDecimal n,String c){return (c.equals("USD")?"$":c.equals("ILS")?"₪":c+" ")+String.format(Locale.US,"%,.2f",n);}
  static final class Snapshot{
-  final JSONArray positions;final boolean derived;final String date;int invalidPositions;final TreeMap<String,BigDecimal> totals=new TreeMap<>();int missing;
+  final JSONArray positions;final boolean derived,partial,mixedValuations;final String date;int invalidPositions;final TreeMap<String,BigDecimal> totals=new TreeMap<>();int missing;
   Snapshot(JSONObject state){
-   JSONObject h=state.optJSONObject("holdings");derived=h==null;date=h==null?"":h.optString("asOf");JSONArray rows=array(h,"holdings");
+   JSONObject h=state.optJSONObject("holdings");derived=h==null;partial=h!=null&&h.optBoolean("partial");mixedValuations=h!=null&&h.optBoolean("mixedValuations");date=h==null?"":h.optString("asOf");JSONArray rows=array(h,"holdings");
    if(derived){Map<String,BigDecimal> shares=new TreeMap<>();Map<String,String> currencies=new HashMap<>();Set<String> invalid=new HashSet<>();JSONArray tx=array(state,"transactions");
     for(int i=0;i<tx.length();i++){JSONObject r=tx.optJSONObject(i);if(r==null)continue;String type=r.optString("type"),symbol=r.optString("symbol"),cc=r.optString("currency");if(!type.equals("buy")&&!type.equals("sell")||symbol.isEmpty()||symbol.equals("null"))continue;BigDecimal q=number(r,"quantity");if(q==null||q.signum()<=0||!known(cc)){invalid.add(symbol);continue;}String previous=currencies.putIfAbsent(symbol,cc);if(previous!=null&&!previous.equals(cc))invalid.add(symbol);shares.merge(symbol,type.equals("sell")?q.negate():q,BigDecimal::add);}
     rows=new JSONArray();for(var e:shares.entrySet()){if(invalid.contains(e.getKey())||e.getValue().signum()<=0)continue;try{rows.put(new JSONObject().put("symbol",e.getKey()).put("quantity",e.getValue().stripTrailingZeros().toPlainString()).put("currency",currencies.get(e.getKey())));}catch(Exception ignored){}}
@@ -40,14 +40,14 @@ final class CloudDashboard {
  void home(){
   status();Snapshot s=new Snapshot(state);PortfolioSummary.Values v=values(s);Map<String,PortfolioSummary.Cash> cash=PortfolioSummary.cash(state);
   LinearLayout hero=a.card(a.root);GradientDrawable bg=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{0xff224b40,0xff172c35,0xff16232e});bg.setCornerRadius(a.dp(28));bg.setStroke(a.dp(1),0xff41645a);hero.setBackground(bg);hero.setPadding(a.dp(18),a.dp(14),a.dp(18),a.dp(14));
-  boolean full=v.missing==0&&s.invalidPositions==0;Set<String> currencies=new TreeSet<>(v.totals.keySet());currencies.addAll(cash.keySet());
+  boolean full=v.missing==0&&s.invalidPositions==0&&!s.partial&&(v.market||!s.mixedValuations);Set<String> currencies=new TreeSet<>(v.totals.keySet());currencies.addAll(cash.keySet());
   if(currencies.isEmpty()){a.label(hero,"Portfolio value",14,MUTED,true);a.label(hero,state.length()==0?"Waiting for first sync":"No valuation available",23,FG,true);if(state.length()==0)ui.primary(hero,"Sync now",()->new SyncPage(a).refreshNow());}
   for(String cc:currencies){BigDecimal stocks=v.totals.get(cc);PortfolioSummary.Cash c=cash.get(cc);BigDecimal balance=c==null?null:c.balance;
    // Only combine dated recorded holdings and cash if the dates match; market estimates use the latest reported cash.
-   boolean canCombine=stocks!=null&&balance!=null&&(v.market||s.date.equals(c.date));BigDecimal account=canCombine?stocks.add(balance):null;
+   boolean canCombine=stocks!=null&&balance!=null&&(v.market||(!s.partial&&!s.mixedValuations&&s.date.equals(c.date)));BigDecimal account=canCombine?stocks.add(balance):null;
    boolean cashOnly=s.positions.length()==0&&s.invalidPositions==0&&c!=null&&balance!=null&&array(state,"transactions").length()>0;
    // Empty confirmed holdings may be old; don't assume a cash-only account unless the dated snapshot agrees.
-   if(cashOnly&&!s.derived&&s.date.equals(c.date))account=balance;
+   if(cashOnly&&!s.derived&&!s.partial&&s.date.equals(c.date))account=balance;
    String label=account!=null?(full?"Estimated portfolio value":"Partial portfolio estimate"):stocks!=null?(full?"Securities value":"Partial securities value"):"Latest reported cash";
    a.label(hero,label,13,0xffbed9cf,true);
    BigDecimal shown=account!=null?account:stocks!=null?stocks:balance;
@@ -61,9 +61,11 @@ final class CloudDashboard {
    }
   }
   if(v.market&&v.oldest!=Long.MAX_VALUE)a.label(hero,a.local("Prices as of")+" · "+a.quoteDate(v.oldest),11,MUTED,false);
-  else if(!s.date.isEmpty()&&!v.rows.isEmpty())a.label(hero,a.local("As of")+" · "+s.date,11,MUTED,false);
+  else if(!s.partial&&!s.mixedValuations&&!s.date.isEmpty()&&!v.rows.isEmpty())a.label(hero,a.local("As of")+" · "+s.date,11,MUTED,false);
   if(s.derived&&s.positions.length()>0)a.label(hero,"Based on saved trades and available prices",11,MUTED,false);
-  if(!full&&s.positions.length()>0)a.label(hero,"Some positions have no matching valuation",12,0xffffce94,false);
+  if(s.partial||s.mixedValuations)a.label(hero,"Based on incomplete or differently dated holdings",12,MUTED,false);
+  if((v.missing>0||s.invalidPositions>0)&&s.positions.length()>0)a.label(hero,"Some positions have no matching valuation",12,0xffffce94,false);
+  brokerageChanges(hero);
   if(!a.marketEnabled()&&s.positions.length()>0)quoteConsent(hero);
   else if(a.marketEnabled()&&s.positions.length()>0){TextView refresh=a.text(a.quoteBusy?"Refreshing…":"Refresh prices",13,ACCENT,true);refresh.setMinHeight(a.dp(48));refresh.setGravity(Gravity.CENTER);hero.addView(refresh);refresh.setOnClickListener(x->{a.requestQuotes(true);a.screen(a.tab);});}
   history(hero,array(state,"holdingsHistory"));
@@ -72,9 +74,32 @@ final class CloudDashboard {
   JSONArray analyses=array(state,"analyses");JSONObject last=analyses.optJSONObject(analyses.length()-1);
   if(last!=null){LinearLayout insight=a.card(a.root);ui.section(insight,"Latest insight","See all",()->a.screen("Insights"));a.label(insight,last.optString("asOf")+" · "+a.local("Unverified analysis"),12,MUTED,false);String summary=last.optString("summary");a.label(insight,summary.length()>240?summary.substring(0,240)+"…":summary,15,FG,false);}
  }
+ void brokerageChanges(LinearLayout card){
+  JSONObject recorded=state.optJSONObject("holdingsMetrics");
+  if(recorded==null||!known(recorded.optString("currency")))return;
+  String currency=recorded.optString("currency");
+  BigDecimal daily=number(recorded,"dailyChange"), dailyPercent=number(recorded,"dailyChangePercent");
+  BigDecimal since=number(recorded,"sincePurchaseChange"), sincePercent=number(recorded,"sincePurchasePercent");
+  if(daily==null&&dailyPercent==null&&since==null&&sincePercent==null)return;
+  ui.divider(card);
+  a.label(card,a.local("Reported by broker")+" · "+recorded.optString("asOf"),12,MUTED,true);
+  reportedChange(card,"Daily change",daily,dailyPercent,currency);
+  reportedChange(card,"Change since purchase",since,sincePercent,currency);
+ }
+ void reportedChange(LinearLayout card,String title,BigDecimal value,BigDecimal percent,String currency){
+  if(value==null&&percent==null)return;
+  String amount=value==null?"":money(value,currency);
+  String pct=percent==null?"":percent.stripTrailingZeros().toPlainString()+"%";
+  String detail=amount.isEmpty()?pct:pct.isEmpty()?amount:amount+" ("+pct+")";
+  LinearLayout line=ui.row(card);
+  line.addView(a.text(title,13,MUTED,false),new LinearLayout.LayoutParams(0,-2,1));
+  BigDecimal sign=value!=null?value:percent;
+  TextView figure=a.text(detail,13,sign.signum()<0?0xffffa6a0:ACCENT,true);
+  figure.setTextDirection(View.TEXT_DIRECTION_LTR);line.addView(figure);
+ }
  void stat(LinearLayout row,String title,int value){LinearLayout c=a.column();c.setPadding(a.dp(4),a.dp(6),a.dp(4),a.dp(6));row.addView(c,new LinearLayout.LayoutParams(0,-2,1));c.addView(a.text(title,12,MUTED,false));c.addView(a.text(Integer.toString(value),23,FG,true));}
  void history(LinearLayout card,JSONArray history){if(history.length()<2)return;LinearLayout ranges=ui.row(card),chart=a.column();card.addView(chart);String[] names={"1W","1M","1Y","All"};long[] days={7,30,365,Long.MAX_VALUE};for(int i=0;i<names.length;i++){long range=days[i];TextView b=a.text(names[i],12,ACCENT,true);b.setGravity(Gravity.CENTER);b.setMinHeight(a.dp(48));ranges.addView(b,new LinearLayout.LayoutParams(0,-2,1));b.setOnClickListener(v->{for(int j=0;j<ranges.getChildCount();j++)ranges.getChildAt(j).setBackground(null);b.setBackground(a.shape(0xff29463f,12));chart.removeAllViews();String cutoff="";try{if(range!=Long.MAX_VALUE)cutoff=LocalDate.parse(history.getJSONObject(history.length()-1).optString("asOf")).minusDays(range).toString();}catch(Exception ignored){}for(String c:new String[]{"USD","ILS"}){JSONArray points=new JSONArray();for(int j=0;j<history.length();j++){JSONObject r=history.optJSONObject(j);if(r==null||r.optInt("missing",1)!=0||r.optString("asOf").compareTo(cutoff)<0)continue;BigDecimal n=number(r.optJSONObject("totals"),c);if(n!=null)points.put(new JSONObject(Collections.singletonMap("value",n.toPlainString())));}if(points.length()>1){chart.addView(new HomeUi.Sparkline(a,points),new LinearLayout.LayoutParams(-1,a.dp(105)));a.label(chart,c+" · "+a.local("Recorded snapshots, not investment return"),11,MUTED,false);}}if(chart.getChildCount()==0)a.label(chart,"Not enough complete snapshots",12,MUTED,false);});}ranges.getChildAt(names.length-1).performClick();}
- void positions(LinearLayout card,Snapshot s,int max){PortfolioSummary.Values v=values(s);if(s.positions.length()==0){a.label(card,"No positions imported yet",14,MUTED,false);return;}for(int i=0;i<Math.min(max,s.positions.length());i++){JSONObject r=s.positions.optJSONObject(i);if(r==null)continue;if(i>0)ui.divider(card);JSONObject q=null;BigDecimal value=v.rows.get(i);if(v.market||value==null)try{q=new JSONObject().put("estimatedValue",value==null?JSONObject.NULL:value.toPlainString()).put("currency",r.optString("currency"));}catch(Exception ignored){}ui.position(card,r,q);BigDecimal cost=number(r,"cost");String c=r.optString("currency");if(value!=null&&cost!=null&&known(c)){BigDecimal gain=value.subtract(cost);a.label(card,a.local("Estimated holding gain / loss")+" · "+money(gain,c),12,gain.signum()>=0?ACCENT:0xffffa6a0,false);}}}
+ void positions(LinearLayout card,Snapshot s,int max){PortfolioSummary.Values v=values(s);if(s.positions.length()==0){a.label(card,"No positions imported yet",14,MUTED,false);return;}for(int i=0;i<Math.min(max,s.positions.length());i++){JSONObject r=s.positions.optJSONObject(i);if(r==null)continue;if(i>0)ui.divider(card);JSONObject q=null;BigDecimal value=v.rows.get(i);if(v.market||value==null)try{q=new JSONObject().put("estimatedValue",value==null?JSONObject.NULL:value.toPlainString()).put("currency",r.optString("currency"));}catch(Exception ignored){}ui.position(card,r,q);String asOf=r.optString("valueAsOf",s.date);if(!v.market&&value!=null&&!asOf.isEmpty()){String source=r.optString("valueSource","");a.label(card,a.local("Recorded value")+" · "+asOf+(source.isEmpty()?"":" · "+source),11,MUTED,false);}BigDecimal cost=number(r,"cost");String c=r.optString("currency");if(value!=null&&cost!=null&&known(c)){BigDecimal gain=value.subtract(cost);a.label(card,a.local("Estimated holding gain / loss")+" · "+money(gain,c),12,gain.signum()>=0?ACCENT:0xffffa6a0,false);}}}
  void bar(LinearLayout p,int bp){ProgressBar b=new ProgressBar(a,null,android.R.attr.progressBarStyleHorizontal);b.setMax(10000);b.setProgress(Math.max(0,Math.min(bp,10000)));b.setProgressTintList(ColorStateList.valueOf(ACCENT));p.addView(b,new LinearLayout.LayoutParams(-1,a.dp(8)));}
  void portfolio(){status();Snapshot s=new Snapshot(state);PortfolioSummary.Values v=values(s);
   LinearLayout holdings=a.card(a.root);ui.section(holdings,"Your positions",null,null);positions(holdings,s,500);

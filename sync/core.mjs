@@ -19,8 +19,18 @@ function list(x,max){if(!Array.isArray(x)||x.length>max)fail(400,"Invalid list")
 function optionalDecimal(o,k,signed=false){return o[k]===undefined||o[k]===null?null:decimal(o[k],signed);}
 
 function validate(kind,input){
- if(kind==="holdings.replace"){
-  exact(input,["asOf","holdings","source"]);const seen=new Set();return {asOf:date(input.asOf),source:string(input.source),holdings:list(input.holdings,500).map(h=>{exact(h,["symbol","quantity","value","cost","currency"]);const symbol=ticker(h.symbol),cc=currency(h.currency),key=symbol+"|"+cc;if(seen.has(key))fail(400,"Duplicate position");seen.add(key);const quantity=optionalDecimal(h,"quantity"),value=optionalDecimal(h,"value");if(quantity===null&&value===null)fail(400,"Holding requires a quantity or recorded value");return {symbol,quantity,value,cost:optionalDecimal(h,"cost"),currency:cc};})};
+ if(kind==="holdings.replace"||kind==="holdings.merge"){
+  exact(input,["asOf","holdings","source",...(kind==="holdings.replace"?["metrics"]:[])]);const seen=new Set();const metadata={};
+  if(input.metrics!=null){
+   exact(input.metrics,["currency","securitiesValue","dailyChange","dailyChangePercent","sincePurchaseChange","sincePurchasePercent"]);
+   const cc=currency(input.metrics.currency);
+   if(cc==="UNKNOWN")fail(400,"Unsupported currency");
+   const fields=["securitiesValue","dailyChange","dailyChangePercent","sincePurchaseChange","sincePurchasePercent"];
+   metadata.metrics={currency:cc};
+   for(const field of fields)if(input.metrics[field]!=null)metadata.metrics[field]=decimal(input.metrics[field],field!=="securitiesValue");
+   if(Object.keys(metadata.metrics).length===1)fail(400,"No recorded portfolio measurements");
+  }
+  return {...metadata,asOf:date(input.asOf),source:string(input.source),holdings:list(input.holdings,500).map(h=>{exact(h,["symbol","quantity","value","cost","currency"]);const symbol=ticker(h.symbol),cc=currency(h.currency),key=symbol+"|"+cc;if(seen.has(key))fail(400,"Duplicate position");seen.add(key);const quantity=optionalDecimal(h,"quantity"),value=optionalDecimal(h,"value");if(quantity===null&&value===null)fail(400,"Holding requires a quantity or recorded value");return {symbol,quantity,value,cost:optionalDecimal(h,"cost"),currency:cc};})};
  }
  if(kind==="transactions.import"){
   exact(input,["transactions"]);return {transactions:list(input.transactions,1000).map(t=>{exact(t,["reference","date","type","symbol","quantity","amount","averagePrice","fee","cashBalance","currency"]);if(!["buy","sell","deposit","withdrawal","dividend","fee","tax","credit","other"].includes(t.type))fail(400,"Invalid transaction type");const trading=t.type==="buy"||t.type==="sell";if(trading&&(!t.symbol||t.quantity==null))fail(400,"Trade needs symbol and quantity");return {reference:string(t.reference,200),date:date(t.date),type:t.type,symbol:t.symbol==null||t.symbol===""?null:ticker(t.symbol),quantity:optionalDecimal(t,"quantity"),amount:optionalDecimal(t,"amount",true),averagePrice:optionalDecimal(t,"averagePrice"),fee:optionalDecimal(t,"fee",true),cashBalance:optionalDecimal(t,"cashBalance",true),currency:currency(t.currency)};})};
@@ -86,12 +96,45 @@ function applyRecord(record,p,request,now){
  if(request.expectedRevision!==original.state.revision)fail(409,"Revision conflict; refresh and review");
  const out=clone(original),state=out.state;
  switch(request.operation){
- case "holdings.replace":{
+ case "holdings.replace":
+ case "holdings.merge":{
+  const previous=state.holdings;
+  if(previous&&payload.asOf<previous.asOf)fail(409,"Snapshot is older than the saved holdings");
+  const partial=request.operation==="holdings.merge";
+  if(partial&&!payload.holdings.length)fail(400,"Partial holdings import is empty");
+  const keyOf=row=>row.symbol+"|"+row.currency;
+  const oldRows=new Map((previous?.holdings??[]).map(row=>[keyOf(row),row]));
   const history=state.holdingsHistory??[];
-  if(state.holdings&&!history.some(snapshot=>snapshot.asOf===state.holdings.asOf))history.push(summarizeSnapshot(state.holdings));
-  state.holdings=payload;
-  state.holdingsHistory=[...history.filter(snapshot=>snapshot.asOf!==payload.asOf),summarizeSnapshot(payload)]
-   .sort((a,b)=>a.asOf.localeCompare(b.asOf)).slice(-120);
+  if(previous&&!previous.partial&&!previous.mixedValuations&&!history.some(snapshot=>snapshot.asOf===previous.asOf))history.push(summarizeSnapshot(previous));
+  const rows=payload.holdings.map(row=>{
+   const old=oldRows.get(keyOf(row));
+   oldRows.delete(keyOf(row));
+   const retained={...row};
+   for(const field of ["quantity","value","cost"]){
+    if(row[field]!=null){retained[field+"AsOf"]=payload.asOf;retained[field+"Source"]=payload.source;}
+    else if(old?.[field]!=null){retained[field]=old[field];retained[field+"AsOf"]=old[field+"AsOf"]??previous.asOf;retained[field+"Source"]=old[field+"Source"]??previous.source;}
+   }
+   return retained;
+  });
+  if(partial)for(const old of oldRows.values()){
+   const retained={...old};
+   for(const field of ["quantity","value","cost"])if(old[field]!=null){retained[field+"AsOf"]??=previous.asOf;retained[field+"Source"]??=previous.source;}
+   rows.push(retained);
+  }
+  if(rows.length>500)fail(400,"Invalid list");
+  const mixedValuations=rows.some(row=>row.value!=null&&row.valueAsOf!==payload.asOf);
+  const {metrics,...snapshot}=payload;
+  state.holdings={...snapshot,holdings:rows,partial,mixedValuations};
+  if(metrics){
+   const old=state.holdingsMetrics;
+   const earlier=old?.asOf===payload.asOf&&old.currency===metrics.currency?old:{};
+   state.holdingsMetrics={...earlier,...metrics,asOf:payload.asOf,source:payload.source};
+  }
+  // Partial observations and carried-forward values are not complete historical balances.
+  if(!partial&&!mixedValuations)
+   state.holdingsHistory=[...history.filter(snapshot=>snapshot.asOf!==payload.asOf),summarizeSnapshot(state.holdings)]
+    .sort((a,b)=>a.asOf.localeCompare(b.asOf)).slice(-120);
+  else state.holdingsHistory=history.slice(-120);
   break;
  }
  case "transactions.import":{

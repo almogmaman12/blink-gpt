@@ -209,6 +209,13 @@ final class Hebrew {
   words.put("Diagnostics","אבחון עצמי");
   words.put("Home","בית");
   words.put("Insights","תובנות");
+  words.put("Migration preview","תצוגה מקדימה להעברת נתונים");
+  words.put("Local review only. This screen sends no data.","בדיקה מקומית בלבד. המסך הזה אינו שולח נתונים.");
+  words.put("Holdings ready for review","החזקות מוכנות לסקירה");
+  words.put("Transactions ready for review","פעולות מוכנות לסקירה");
+  words.put("No portfolio records to preview.","אין נתוני תיק להצגה.");
+  words.put("Needs review","דורש בדיקה");
+  words.put("Records needing review","רשומות הדורשות בדיקה");
   words.put("Review your portfolio with ChatGPT","סקירת תיק ההשקעות עם ChatGPT");
   words.put("Market research and saved analyses","מחקר שוק וניתוחים שמורים");
   words.put("Watchlist, financial calendar and analysis","רשימת מעקב, לוח פיננסי וניתוח");

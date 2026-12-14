@@ -47,6 +47,7 @@ public class MainActivity extends Activity {
   if(name.equals("Home")){requestQuotes(false);ui.home();}
   else if(name.equals("Portfolio")){requestQuotes(false);ui.portfolioOverview();}
   else if(name.equals("Insights"))ui.insights();
+  else if(name.equals("Migration preview"))ui.migrationPreview();
   else if(name.equals("Holdings")){requestQuotes(false);ui.holdings();}
   else if(name.equals("Activity"))ui.activity();
   else if(name.equals("Performance"))new ToolsPage(this).dashboard();
@@ -67,7 +68,7 @@ public class MainActivity extends Activity {
   if(tab.startsWith("Tool:"))screen("Tools");
   else if(Arrays.asList("Holdings","Activity","Performance","Plan").contains(tab))screen("Portfolio");
   else if(Arrays.asList("AI","Research","Tools").contains(tab))screen("Insights");
-  else if(tab.equals("Export"))screen("Settings");
+  else if(tab.equals("Export")||tab.equals("Migration preview"))screen("Settings");
   else if(!tab.equals("Home"))screen("Home");
   else super.onBackPressed();
  }

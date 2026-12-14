@@ -78,6 +78,27 @@ final class HomeUi {
   LinearLayout recent=a.card(a.root);section(recent,"Recent activity","See all",()->a.screen("Activity"));JSONArray tx=a.arr("transactions");
   if(tx.length()==0)a.label(recent,"No transactions imported yet",14,MUTED,false);else for(int index:recentIndices(tx,3)){JSONObject p=tx.optJSONObject(index);if(p!=null){transaction(recent,p);divider(recent);}}
  }
+ void migrationPreview(){
+  MigrationPreview.Summary preview=MigrationPreview.inspect(a.data);
+  LinearLayout overview=a.card(a.root);
+  a.label(overview,"Local review only. This screen sends no data.",14,MUTED,false);
+  a.label(overview,a.local("Holdings ready for review")+"  "+preview.readyHoldings()+" / "+preview.holdings(),16,FG,true);
+  a.label(overview,a.local("Transactions ready for review")+"  "+preview.readyTransactions()+" / "+preview.transactions(),16,FG,true);
+  if(preview.holdings()+preview.transactions()==0&&preview.issueCount()==0){
+   a.label(overview,"No portfolio records to preview.",14,MUTED,false);
+  }
+  if(preview.issueCount()>0){
+   LinearLayout review=a.card(a.root);
+   section(review,"Needs review",null,null);
+   for(MigrationPreview.Issue issue:preview.issues()){
+    String row=a.local(issue.section())+(issue.row()==0?"":" "+issue.row());
+    a.label(review,row+" · "+a.local(issue.reason()),14,FG,false);
+   }
+   if(preview.issueCount()>preview.issues().size()){
+    a.label(review,a.local("Records needing review")+"  "+preview.issueCount(),13,MUTED,false);
+   }
+  }
+ }
  void portfolioOverview(){
   LinearLayout card=a.card(a.root);
   tile(card,"chart","Performance & allocation","History, allocation and returns",()->a.screen("Performance"));

@@ -87,6 +87,23 @@ public class PortfolioSyncDeviceTest {
             assertEquals("emulator-roundtrip", result.getJSONArray("items").getJSONObject(0).getString("reference"));
             assertEquals(2, client.refreshPortfolio().getInt("revision"));
             assertEquals(2, new PortfolioSync(context).cachedPortfolio().getInt("revision"));
+            JSONObject importArgs = new JSONObject("""
+                {"expectedRevision":2,"operation":"holdings.replace","payload":
+                 {"asOf":"2026-01-01","source":"Emulator brokerage snapshot","holdings":
+                  [{"symbol":"DEMO","currency":"USD","quantity":null,"value":"12.34"}],
+                  "metrics":{"currency":"USD","dailyChange":"-0.20","dailyChangePercent":"-1.59"}}}""");
+            JSONObject saved = fixture("/fixture/tool", new JSONObject()
+                .put("name", "save_reviewed_portfolio_additions").put("args", importArgs));
+            assertTrue(saved.getBoolean("saved"));
+            assertEquals(3, saved.getInt("revision"));
+            JSONObject cloud = client.refreshPortfolio();
+            JSONObject position = cloud.getJSONObject("holdings").getJSONArray("holdings").getJSONObject(0);
+            assertTrue(position.isNull("quantity"));
+            assertEquals("12.34", position.getString("value"));
+            assertEquals("-0.20", cloud.getJSONObject("holdingsMetrics").getString("dailyChange"));
+            assertEquals(1, cloud.getJSONArray("transactions").length());
+            assertEquals("100", cloud.getJSONObject("plan").getString("monthlyBudget"));
+            assertEquals(3, new PortfolioSync(context).cachedPortfolio().getInt("revision"));
             client.revoke();
             assertFalse(client.linked());
             assertNull(client.cachedPortfolio());

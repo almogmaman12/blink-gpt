@@ -3,7 +3,22 @@ set -euo pipefail
 
 apk="$1"
 package=com.blinkgpt.app
-adb install "$apk"
+previous="${2:-}"
+first_install_time() {
+  adb shell dumpsys package "$package" | tr -d '\r' | sed -n 's/^[[:space:]]*firstInstallTime=//p' | head -n1
+}
+if [[ -n "$previous" && -f "$previous" ]]; then
+  adb install "$previous"
+  adb shell am start -W -n "$package/.MainActivity" | tee /tmp/blink-previous-start.log
+  grep -q 'Status: ok' /tmp/blink-previous-start.log
+  original_install="$(first_install_time)"
+  test -n "$original_install"
+  adb install -r "$apk"
+  test "$(first_install_time)" = "$original_install"
+  echo "Previous signed application upgraded without reinstalling."
+else
+  adb install "$apk"
+fi
 adb shell am start -W -n "$package/.MainActivity" | tee /tmp/blink-start.log
 grep -q 'Status: ok' /tmp/blink-start.log
 for attempt in {1..5}; do

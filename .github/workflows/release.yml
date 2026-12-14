@@ -35,6 +35,15 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify portfolio contracts
+        run: |
+          node sync/roundtrip.test.mjs
+          node sync/sites/worker.test.mjs
+          node sync/relay/worker.test.mjs
+          node sync/relay/integration.test.mjs
       - run: gradle --no-daemon :app:testDebugUnitTest :app:assembleRelease
       - name: Sign with the persistent private release key
         env:
@@ -54,6 +63,27 @@ jobs:
           printf '%s' "$KEYSTORE_B64" | base64 -d > "$KEYSTORE"
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign --ks "$KEYSTORE" --ks-key-alias "$KEY_ALIAS" --ks-pass env:KEYSTORE_PASS --key-pass env:KEY_PASS --out Blink-GPT.apk app/build/outputs/apk/release/app-release-unsigned.apk
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose Blink-GPT.apk
+      - name: Download the previous signed release to verify upgrades
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version="$(sed -n "s/^[[:space:]]*versionName '\([^']*\)'/\1/p" app/build.gradle)"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          previous="$(gh release list --limit 100 --exclude-drafts --exclude-pre-releases --json tagName -q '.[].tagName' |
+            awk '/^v[0-9]+[.][0-9]+[.][0-9]+$/' | sort -Vr |
+            while IFS= read -r tag; do
+              if [[ "$tag" != "v$version" && "$(printf '%s\n' "$tag" "v$version" | sort -V | head -n1)" == "$tag" ]]; then
+                printf '%s\n' "$tag"
+              fi
+            done | sed -n '1p')"
+          if [ -n "$previous" ]; then
+            gh release download "$previous" --pattern Blink-GPT.apk --output Blink-GPT-previous.apk
+            signer="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+            fingerprint() { "$signer" verify --print-certs "$1" | grep 'certificate SHA-256 digest:'; }
+            test "$(fingerprint Blink-GPT-previous.apk)" = "$(fingerprint Blink-GPT.apk)"
+            echo "Verifying upgrade from $previous with the same signing key."
+          fi
       - name: Enable emulator virtualization
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -66,7 +96,10 @@ jobs:
           arch: x86_64
           target: google_apis
           disable-animations: true
-          script: bash sync/relay/smoke-signed-apk.sh Blink-GPT.apk
+          script: |
+            bash sync/relay/run-emulator-tests.sh
+            adb uninstall com.blinkgpt.app
+            bash sync/relay/smoke-signed-apk.sh Blink-GPT.apk Blink-GPT-previous.apk
       - name: Keep signed APK for delivery
         if: github.ref == 'refs/heads/main'
         uses: actions/upload-artifact@v4

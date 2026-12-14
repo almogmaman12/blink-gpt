@@ -24,10 +24,10 @@ public class MainActivity extends Activity {
  static final int BG=0xff0d151f,CARD=0xff172330,FG=0xffeef5fb,MUTED=0xffa9b9c9,ACCENT=0xff76dfb2;
  static final int PICK_IMAGE=11,PICK_DOC=12,SAVE=13;
  static final String PROMPT="Extract only visible financial data from these Blink screenshots or statements. Return ONLY a JSON object with holdings (array of {symbol, quantity, value, cost, currency}), transactions (array of {date,type,symbol,quantity,amount,currency,reference}), and asOf (ISO date if visible). Use null for unknown fields; do not estimate or invent. Types: buy, sell, deposit, withdrawal, dividend, fee, tax, other. Do not infer missing transactions. Distinguish current value from cost, and USD from ILS. Omit account numbers and identifying information. Return empty arrays if not shown.";
- LinearLayout root; ScrollView pageScroll; String tab="Portfolio", exportPending=""; JSONObject data; ArrayList<Uri> images=new ArrayList<>();
+ LinearLayout root; ScrollView pageScroll; String tab="Home", exportPending=""; JSONObject data; ArrayList<Uri> images=new ArrayList<>();
  final ExecutorService io=Executors.newSingleThreadExecutor();
  boolean busy=false;
- @Override public void onCreate(Bundle b){super.onCreate(b);getWindow().setStatusBarColor(BG);getWindow().setNavigationBarColor(BG);data=load();loadQuotes();if(getPreferences(0).getBoolean("secureWindow",false))getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);if(getPreferences(0).getBoolean("deviceLock",false)){authenticateLaunch();}else{screen("Portfolio");handle(getIntent());}}
+ @Override public void onCreate(Bundle b){super.onCreate(b);getWindow().setStatusBarColor(BG);getWindow().setNavigationBarColor(BG);data=load();loadQuotes();if(getPreferences(0).getBoolean("secureWindow",false))getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);if(getPreferences(0).getBoolean("deviceLock",false)){authenticateLaunch();}else{screen("Home");handle(getIntent());}}
  @Override protected void onNewIntent(Intent i){super.onNewIntent(i);setIntent(i);if(root!=null)handle(i);}
  JSONObject load(){try{return new JSONObject(getPreferences(0).getString("portfolio","{}"));}catch(Exception e){return new JSONObject();}}
  JSONArray arr(String name){JSONArray a=data.optJSONArray(name);return a==null?new JSONArray():a;}
@@ -44,7 +44,9 @@ public class MainActivity extends Activity {
 
  void screen(String name){
   int priorScroll=name.equals(tab)&&pageScroll!=null?pageScroll.getScrollY():0;tab=name;HomeUi ui=new HomeUi(this);ui.shell(name);
-  if(name.equals("Portfolio")){requestQuotes(false);ui.home();}
+  if(name.equals("Home")){requestQuotes(false);ui.home();}
+  else if(name.equals("Portfolio")){requestQuotes(false);ui.portfolioOverview();}
+  else if(name.equals("Insights"))ui.insights();
   else if(name.equals("Holdings")){requestQuotes(false);ui.holdings();}
   else if(name.equals("Activity"))ui.activity();
   else if(name.equals("Performance"))new ToolsPage(this).dashboard();
@@ -55,10 +57,20 @@ public class MainActivity extends Activity {
   else if(name.equals("Export")){exports();new ToolsPage(this).ai();}
   else if(name.equals("Plan"))new ToolsPage(this).plan();
   else if(name.equals("Research"))new ToolsPage(this).research();
-  else if(name.equals("More"))ui.more();else new ToolsPage(this).settings();
+  else if(name.equals("More"))ui.more();else{
+   new ToolsPage(this).settings();
+   button(root,"Export",()->screen("Export"));
+  }
   if(priorScroll>0){ScrollView current=pageScroll;current.post(()->current.scrollTo(0,priorScroll));}
  }
- @Override public void onBackPressed(){if(tab.startsWith("Tool:"))screen("Tools");else if(Arrays.asList("Holdings","Activity","Performance").contains(tab))screen("Portfolio");else if(Arrays.asList("Tools","Import","Export","Settings").contains(tab))screen("More");else if(!tab.equals("Portfolio"))screen("Portfolio");else super.onBackPressed();}
+ @Override public void onBackPressed(){
+  if(tab.startsWith("Tool:"))screen("Tools");
+  else if(Arrays.asList("Holdings","Activity","Performance","Plan").contains(tab))screen("Portfolio");
+  else if(Arrays.asList("AI","Research","Tools").contains(tab))screen("Insights");
+  else if(tab.equals("Export"))screen("Settings");
+  else if(!tab.equals("Home"))screen("Home");
+  else super.onBackPressed();
+ }
  String val(JSONObject o,String k){return o.isNull(k)?"":o.optString(k,"");}
  String show(JSONObject o,String k){String s=val(o,k);return s.isEmpty()?"—":s;}
  void portfolio(){
@@ -101,7 +113,7 @@ public class MainActivity extends Activity {
   if(todo.size()>25)todo=new ArrayList<>(todo.subList(0,25));
   final List<String> batch=todo;quoteBusy=true;lastAttempt=now;quoteErrors.clear();
   marketIo.execute(()->{Map<String,JSONObject> fetched=new TreeMap<>();Map<String,String> errors=new TreeMap<>();for(String s:batch){try{fetched.put(s,Market.fetchWithFallback(s,getPreferences(0).getString("finnhubToken","")));}catch(Exception e){errors.put(s,e.getMessage()==null?"Unavailable":e.getMessage());}}try{fetched.put("USDILS=X",Market.fetchFx());}catch(Exception e){errors.put("USDILS=X","Exchange rate unavailable");}
-   runOnUiThread(()->{if(isFinishing()||isDestroyed())return;quoteBusy=false;if(!marketEnabled())return;quoteErrors=errors;try{for(var e:fetched.entrySet())quotes.put(e.getKey(),e.getValue());getPreferences(0).edit().putString("quotes",quotes.toString()).apply();new ToolsPage(this).capture();new ToolsPage(this).checkAlerts();}catch(Exception ignored){}if(tab.equals("Portfolio")||tab.equals("Holdings")||tab.equals("Tool:Watchlist")||tab.equals("Tool:Paper portfolio"))screen(tab);});
+   runOnUiThread(()->{if(isFinishing()||isDestroyed())return;quoteBusy=false;if(!marketEnabled())return;quoteErrors=errors;try{for(var e:fetched.entrySet())quotes.put(e.getKey(),e.getValue());getPreferences(0).edit().putString("quotes",quotes.toString()).apply();new ToolsPage(this).capture();new ToolsPage(this).checkAlerts();}catch(Exception ignored){}if(tab.equals("Home")||tab.equals("Portfolio")||tab.equals("Holdings")||tab.equals("Tool:Watchlist")||tab.equals("Tool:Paper portfolio"))screen(tab);});
   });
  }
  String quoteDate(long seconds){if(seconds<=0)return "Unknown";return new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm z",Locale.US).format(new Date(seconds*1000));}
@@ -205,7 +217,7 @@ public class MainActivity extends Activity {
  void shareImages(){if(images.isEmpty())return;copy(PROMPT);Intent i=new Intent(images.size()==1?Intent.ACTION_SEND:Intent.ACTION_SEND_MULTIPLE).setType("image/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION).putExtra(Intent.EXTRA_TEXT,PROMPT);if(images.size()==1)i.putExtra(Intent.EXTRA_STREAM,images.get(0));else i.putParcelableArrayListExtra(Intent.EXTRA_STREAM,images);ClipData clip=ClipData.newRawUri("Screenshot",images.get(0));for(int n=1;n<images.size();n++)clip.addItem(new ClipData.Item(images.get(n)));i.setClipData(clip);startActivity(Intent.createChooser(i,"Share screenshots to ChatGPT"));}
  void pick(String mime,int code,boolean multiple){Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType(mime).addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_ALLOW_MULTIPLE,multiple);startActivityForResult(i,code);}
  void handle(Intent i){String action=i.getAction();if(!Intent.ACTION_SEND.equals(action)&&!Intent.ACTION_SEND_MULTIPLE.equals(action))return;String type=i.getType();if("text/plain".equals(type)){CharSequence shared=i.getCharSequenceExtra(Intent.EXTRA_TEXT);if(shared!=null){screen("AI");new ChatStudio(this).paste(shared.toString());}i.setAction(null);return;}if(type!=null&&type.startsWith("image/")){images.clear();if(Intent.ACTION_SEND_MULTIPLE.equals(action)){ArrayList<Uri> list=i.getParcelableArrayListExtra(Intent.EXTRA_STREAM);if(list!=null)images.addAll(list);}else{Uri u=i.getParcelableExtra(Intent.EXTRA_STREAM);if(u!=null)images.add(u);}screen("Import");}else{Uri u=i.getParcelableExtra(Intent.EXTRA_STREAM);if(u!=null)readDoc(u);}i.setAction(null);}
- @Override protected void onActivityResult(int req,int result,Intent i){super.onActivityResult(req,result,i);if(req==88){if(result==RESULT_OK){screen("Portfolio");handle(getIntent());}else finish();return;}if(req==89){if(result==RESULT_OK){getPreferences(0).edit().putBoolean("deviceLock",!getPreferences(0).getBoolean("deviceLock",false)).apply();PortfolioWidget.update(this);screen("Settings");}return;}if(result!=RESULT_OK||i==null)return;if(req==92&&i.getData()!=null){Uri tree=i.getData();try{getContentResolver().takePersistableUriPermission(tree,Intent.FLAG_GRANT_READ_URI_PERMISSION);getPreferences(0).edit().putString("reportFolder",tree.toString()).apply();}catch(Exception ignored){}scanReportFolder(tree);return;}if(req==PICK_IMAGE){images.clear();ClipData cl=i.getClipData();if(cl!=null){for(int n=0;n<cl.getItemCount();n++)images.add(cl.getItemAt(n).getUri());}else if(i.getData()!=null)images.add(i.getData());screen("Import");}else if(req==PICK_DOC&&i.getData()!=null)readDoc(i.getData());else if(req==SAVE&&i.getData()!=null){try(OutputStream out=getContentResolver().openOutputStream(i.getData())){out.write(exportPending.getBytes(StandardCharsets.UTF_8));toast("Backup saved");}catch(Exception e){toast("Could not save backup");}}}
+ @Override protected void onActivityResult(int req,int result,Intent i){super.onActivityResult(req,result,i);if(req==88){if(result==RESULT_OK){screen("Home");handle(getIntent());}else finish();return;}if(req==89){if(result==RESULT_OK){getPreferences(0).edit().putBoolean("deviceLock",!getPreferences(0).getBoolean("deviceLock",false)).apply();PortfolioWidget.update(this);screen("Settings");}return;}if(result!=RESULT_OK||i==null)return;if(req==92&&i.getData()!=null){Uri tree=i.getData();try{getContentResolver().takePersistableUriPermission(tree,Intent.FLAG_GRANT_READ_URI_PERMISSION);getPreferences(0).edit().putString("reportFolder",tree.toString()).apply();}catch(Exception ignored){}scanReportFolder(tree);return;}if(req==PICK_IMAGE){images.clear();ClipData cl=i.getClipData();if(cl!=null){for(int n=0;n<cl.getItemCount();n++)images.add(cl.getItemAt(n).getUri());}else if(i.getData()!=null)images.add(i.getData());screen("Import");}else if(req==PICK_DOC&&i.getData()!=null)readDoc(i.getData());else if(req==SAVE&&i.getData()!=null){try(OutputStream out=getContentResolver().openOutputStream(i.getData())){out.write(exportPending.getBytes(StandardCharsets.UTF_8));toast("Backup saved");}catch(Exception e){toast("Could not save backup");}}}
  void ocr(int idx,StringBuilder out){if(idx>=images.size()){new AlertDialog.Builder(this).setTitle(local("Recognized text (review before using)")).setMessage(out.length()==0?"No text recognized":out.toString()).setNegativeButton(local("Close"),null).setPositiveButton(local("Copy prompt + text"),(d,w)->copy(PROMPT+"\n\n"+out)).show();return;}
   try{var recognizer=TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS);recognizer.process(InputImage.fromFilePath(this,images.get(idx))).addOnSuccessListener(t->{out.append("\nScreenshot ").append(idx+1).append("\n").append(t.getText());recognizer.close();ocr(idx+1,out);}).addOnFailureListener(e->{recognizer.close();out.append("\nScreenshot ").append(idx+1).append(": recognition failed\n");ocr(idx+1,out);});}catch(Exception e){out.append("\nUnreadable screenshot\n");ocr(idx+1,out);}
  }

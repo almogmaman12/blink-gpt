@@ -14,10 +14,14 @@ final class HomeUi {
  static final int FG=MainActivity.FG,MUTED=MainActivity.MUTED,ACCENT=MainActivity.ACCENT;
  static final int SURFACE=0xff182331,STROKE=0xff2b3a49;
  HomeUi(MainActivity a){this.a=a;tools=new ToolsPage(a);}
- static final String[] DEST={"Portfolio","AI","Research","Plan","More"};
- static final String[] NAV_LABELS={"Home","ChatGPT","Research","Plan","More"};
- static final String[] ICONS={"home","chat","search","plan","more"};
- static int selected(String page){if(page.equals("AI"))return 1;if(page.equals("Research"))return 2;if(page.equals("Plan"))return 3;if(page.equals("Portfolio")||page.equals("Holdings")||page.equals("Activity")||page.equals("Performance"))return 0;return 4;}
+ static final String[] DEST={"Home","Portfolio","Insights","Settings"};
+ static final String[] ICONS={"home","chart","chat","settings"};
+ static int selected(String page){
+  if(Arrays.asList("Portfolio","Holdings","Activity","Performance","Plan").contains(page))return 1;
+  if(Arrays.asList("Insights","AI","Research").contains(page))return 2;
+  if(Arrays.asList("Home","Import").contains(page))return 0;
+  return 3;
+ }
  void shell(String page){
   boolean rtl=a.getPreferences(0).getBoolean("hebrewUi",false);
   LinearLayout outer=a.column();outer.setBackgroundColor(MainActivity.BG);outer.setLayoutDirection(rtl?View.LAYOUT_DIRECTION_RTL:View.LAYOUT_DIRECTION_LTR);
@@ -25,9 +29,8 @@ final class HomeUi {
   LinearLayout header=new LinearLayout(a);header.setGravity(Gravity.CENTER_VERTICAL);header.setPadding(a.dp(20),a.dp(12),a.dp(20),a.dp(8));outer.addView(header);
   LinearLayout brand=a.column();header.addView(brand,new LinearLayout.LayoutParams(0,-2,1));
   TextView logo=a.text("BLINK GPT",12,ACCENT,true);logo.setLetterSpacing(.13f);brand.addView(logo);
-  TextView title=a.text(page.equals("Portfolio")?"Your portfolio":page.equals("AI")?"ChatGPT":page.startsWith("Tool:")?page.substring(5):page,26,FG,true);title.setMaxLines(2);brand.addView(title);
+  TextView title=a.text(page.equals("AI")?"ChatGPT":page.startsWith("Tool:")?page.substring(5):page,26,FG,true);title.setMaxLines(2);brand.addView(title);
   if(!Arrays.asList(DEST).contains(page)){TextView back=a.text(rtl?"›":"‹",30,FG,true);back.setContentDescription(a.local("Back"));back.setGravity(Gravity.CENTER);back.setBackground(a.shape(SURFACE,16));header.addView(back,new LinearLayout.LayoutParams(a.dp(48),a.dp(48)));back.setOnClickListener(v->a.onBackPressed());}
-  else{TextView lock=a.text(a.local("Local"),12,ACCENT,true);lock.setGravity(Gravity.CENTER);lock.setBackground(a.shape(0xff19382f,20));lock.setPadding(a.dp(12),a.dp(8),a.dp(12),a.dp(8));header.addView(lock);}
   ScrollView scroll=new ScrollView(a);scroll.setFillViewport(true);scroll.setClipToPadding(false);scroll.setVerticalScrollBarEnabled(false);outer.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
   FrameLayout center=new FrameLayout(a);scroll.addView(center,new ScrollView.LayoutParams(-1,-2));
   a.root=a.column();a.root.setPadding(a.dp(18),a.dp(4),a.dp(18),a.dp(20));int available=a.getResources().getDisplayMetrics().widthPixels;FrameLayout.LayoutParams cp=new FrameLayout.LayoutParams(Math.min(available,a.dp(720)),-2,Gravity.TOP|Gravity.CENTER_HORIZONTAL);center.addView(a.root,cp);a.pageScroll=scroll;
@@ -35,9 +38,9 @@ final class HomeUi {
   int selected=selected(page);
   for(int i=0;i<DEST.length;i++){
    final String target=DEST[i];boolean active=selected==i;
-   LinearLayout item=a.column();item.setGravity(Gravity.CENTER);item.setMinimumHeight(a.dp(58));item.setContentDescription(a.local(NAV_LABELS[i]));item.setSelected(active);item.setFocusable(true);
+   LinearLayout item=a.column();item.setGravity(Gravity.CENTER);item.setMinimumHeight(a.dp(58));item.setContentDescription(a.local(DEST[i]));item.setSelected(active);item.setFocusable(true);
    Icon icon=new Icon(a,ICONS[i],active?ACCENT:MUTED);if(active)icon.setBackground(a.shape(0xff214037,20));item.addView(icon,new LinearLayout.LayoutParams(a.dp(50),a.dp(30)));
-   TextView label=a.text(NAV_LABELS[i],11,active?ACCENT:MUTED,active);label.setGravity(Gravity.CENTER);label.setPadding(0,a.dp(3),0,0);item.addView(label,new LinearLayout.LayoutParams(-1,-2));
+   TextView label=a.text(DEST[i],11,active?ACCENT:MUTED,active);label.setGravity(Gravity.CENTER);label.setPadding(0,a.dp(3),0,0);item.addView(label,new LinearLayout.LayoutParams(-1,-2));
    nav.addView(item,new LinearLayout.LayoutParams(0,-2,1));item.setOnClickListener(v->a.screen(target));
   }
  }
@@ -66,16 +69,31 @@ final class HomeUi {
   else if(!totals.isEmpty())a.label(hero,"As of: "+a.data.optString("asOf","Not specified")+" • imported, not live",12,MUTED,false);
   if(warnings>0)a.label(hero,"Some inconsistent positions were omitted. Review data quality.",13,0xffffcf94,false);
   JSONArray history=tools.history();if(market&&history.length()>1&&totals.size()==1&&totals.containsKey("USD")){hero.addView(new Sparkline(a,history),new LinearLayout.LayoutParams(-1,a.dp(90)));a.label(hero,"Recorded USD securities snapshots • not investment return",11,0xffc1d7cc,false);}
-  if(!a.marketEnabled())primary(hero,positions.length()==0&&a.arr("transactions").length()==0?"Import Blink report":"Enable market prices",()->{if(positions.length()==0&&a.arr("transactions").length()==0){a.screen("Import");return;}new android.app.AlertDialog.Builder(a).setTitle(a.local("Enable market prices")).setMessage(a.local("Only ticker symbols are sent to the quote provider. Prices may be delayed or unavailable.")).setNegativeButton(a.local("Cancel"),null).setPositiveButton(a.local("Enable market prices"),(d,w)->{a.getPreferences(0).edit().putBoolean("marketEnabled",true).apply();AlertWorker.schedule(a,a.getPreferences(0).getBoolean("backgroundAlerts",false));a.requestQuotes(true);a.screen("Portfolio");}).show();});
-  else primary(hero,a.quoteBusy?"Refreshing…":"Refresh prices",()->{a.requestQuotes(true);a.screen("Portfolio");});
-  LinearLayout quick=a.card(a.root);section(quick,"Quick actions",null,null);tile(quick,"chat","Ask ChatGPT","Review your portfolio with all relevant context",()->new ChatStudio(a).compose("Full portfolio review"));divider(quick);tile(quick,"import","Import Blink report","CSV, PDF or screenshots",()->a.screen("Import"));divider(quick);tile(quick,"plan","Monthly investment plan","Budget, targets and contribution planning",()->a.screen("Plan"));
+  if(!a.marketEnabled())primary(hero,positions.length()==0&&a.arr("transactions").length()==0?"Import Blink report":"Enable market prices",()->{if(positions.length()==0&&a.arr("transactions").length()==0){a.screen("Import");return;}new android.app.AlertDialog.Builder(a).setTitle(a.local("Enable market prices")).setMessage(a.local("Only ticker symbols are sent to the quote provider. Prices may be delayed or unavailable.")).setNegativeButton(a.local("Cancel"),null).setPositiveButton(a.local("Enable market prices"),(d,w)->{a.getPreferences(0).edit().putBoolean("marketEnabled",true).apply();AlertWorker.schedule(a,a.getPreferences(0).getBoolean("backgroundAlerts",false));a.requestQuotes(true);a.screen("Home");}).show();});
+  else primary(hero,a.quoteBusy?"Refreshing…":"Refresh prices",()->{a.requestQuotes(true);a.screen("Home");});
   LinearLayout holdings=a.card(a.root);section(holdings,"Holdings","See all",()->a.screen("Holdings"));
   if(positions.length()==0)a.label(holdings,"No positions imported yet",14,MUTED,false);
   Map<Integer,JSONObject> by=new HashMap<>();for(int i=0;i<values.length();i++){JSONObject q=values.optJSONObject(i);if(q!=null)by.put(q.optInt("positionIndex",-1),q);}
   for(int i=0;i<Math.min(positions.length(),5);i++){JSONObject p=positions.optJSONObject(i);if(p==null)continue;if(i>0)divider(holdings);position(holdings,p,by.get(i));}
   LinearLayout recent=a.card(a.root);section(recent,"Recent activity","See all",()->a.screen("Activity"));JSONArray tx=a.arr("transactions");
   if(tx.length()==0)a.label(recent,"No transactions imported yet",14,MUTED,false);else for(int index:recentIndices(tx,3)){JSONObject p=tx.optJSONObject(index);if(p!=null){transaction(recent,p);divider(recent);}}
-  LinearLayout details=a.card(a.root);section(details,"Explore your portfolio",null,null);tile(details,"chart","Performance & allocation","History, allocation and returns",()->a.screen("Performance"));divider(details);tile(details,"tools","Portfolio health and quality","Check missing or inconsistent data",()->a.screen("Tool:Portfolio health and quality"));
+ }
+ void portfolioOverview(){
+  LinearLayout card=a.card(a.root);
+  tile(card,"chart","Performance & allocation","History, allocation and returns",()->a.screen("Performance"));
+  divider(card);
+  tile(card,"import","Transaction history","Search your imported transactions",()->a.screen("Activity"));
+  divider(card);
+  tile(card,"plan","Monthly investment plan","Budget, targets and contribution planning",()->a.screen("Plan"));
+  holdings();
+ }
+ void insights(){
+  LinearLayout card=a.card(a.root);
+  tile(card,"chat","ChatGPT","Review your portfolio with ChatGPT",()->a.screen("AI"));
+  divider(card);
+  tile(card,"search","Research","Market research and saved analyses",()->a.screen("Research"));
+  divider(card);
+  tile(card,"tools","Tools","Watchlist, financial calendar and analysis",()->a.screen("Tools"));
  }
  static List<Integer> recentIndices(JSONArray tx,int limit){List<Integer> indices=new ArrayList<>();for(int i=0;i<tx.length();i++)if(tx.optJSONObject(i)!=null)indices.add(i);indices.sort((x,y)->{String dx=tx.optJSONObject(x).optString("date"),dy=tx.optJSONObject(y).optString("date");int c=dy.compareTo(dx);return c==0?Integer.compare(y,x):c;});return indices.subList(0,Math.min(indices.size(),limit));}
  void position(LinearLayout parent,JSONObject p,JSONObject q){

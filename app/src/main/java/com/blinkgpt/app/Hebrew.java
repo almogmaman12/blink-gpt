@@ -208,6 +208,10 @@ final class Hebrew {
   words.put("Monte Carlo illustration","סימולציית מונטה קרלו");
   words.put("Diagnostics","אבחון עצמי");
   words.put("Home","בית");
+  words.put("Insights","תובנות");
+  words.put("Review your portfolio with ChatGPT","סקירת תיק ההשקעות עם ChatGPT");
+  words.put("Market research and saved analyses","מחקר שוק וניתוחים שמורים");
+  words.put("Watchlist, financial calendar and analysis","רשימת מעקב, לוח פיננסי וניתוח");
   words.put("ChatGPT","ChatGPT");
   words.put("More","עוד");
   words.put("Local","מקומי");

@@ -13,6 +13,50 @@ const tools = [
   },
 ];
 
+const relayTools = [
+  {
+    name: "approve_sync_test_device",
+    description: "Approve a one-time challenge for the synthetic test relay. Call only when the owner explicitly requests a device sync test.",
+    inputSchema: {
+      type: "object",
+      properties: { challenge: { type: "string", pattern: "^[A-Za-z0-9_-]{43}$" } },
+      required: ["challenge"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "revoke_sync_test_devices",
+    description: "Revoke all synthetic test devices. Call only when requested by the owner.",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+  },
+];
+
+async function relayCall(env, subject, path, body) {
+  const endpoint = new URL(path, env.BLINK_RELAY_ORIGIN);
+  let response;
+  try {
+    response = await fetch(endpoint, {
+    method: body === undefined ? "GET" : "POST",
+    headers: {
+      "X-Blink-Site-Key": env.BLINK_SITE_KEY,
+      "X-Blink-Site-Subject": subject,
+      "Content-Type": "application/json",
+    },
+    body: body === undefined ? undefined : JSON.stringify(body),
+    redirect: "manual",
+    signal: AbortSignal.timeout(15000),
+    });
+  } catch (error) {
+    console.error("Blink relay connection failed", error.name, error.message);
+    throw error;
+  }
+  if (!response.ok) {
+    console.error("Blink relay returned HTTP", response.status);
+    throw Object.assign(new Error("Relay request rejected"), { status: response.status });
+  }
+  return response.json();
+}
+
 const headers = { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" };
 
 function json(value, status = 200) {
@@ -56,7 +100,10 @@ async function writeFixture(db, principal) {
   return readRecord(record, principal);
 }
 
-async function rpc(request, db, subject) {
+async function rpc(request, env, subject) {
+  const db = env.DB;
+  const useRelay = !!env.BLINK_RELAY_ORIGIN && !!env.BLINK_SITE_KEY;
+  const availableTools = useRelay ? [...tools, ...relayTools] : tools;
   const length = Number(request.headers.get("Content-Length"));
   if (length > 8192) return json({ error: "Request too large" }, 413);
   let input;
@@ -86,20 +133,34 @@ async function rpc(request, db, subject) {
   if (input.method === "server/discover") {
     return reply({ supportedVersions: ["2026-07-28"], capabilities: { tools: {} } });
   }
-  if (input.method === "tools/list") return reply({ tools });
+  if (input.method === "tools/list") return reply({ tools: availableTools });
   if (input.method !== "tools/call") return error(-32601, "Method not found");
   const name = input.params?.name;
   const args = input.params?.arguments ?? {};
-  if (!tools.some(tool => tool.name === name) || typeof args !== "object" ||
-      Array.isArray(args) || Object.keys(args).length) {
+  const pairing = name === "approve_sync_test_device";
+  const validArgs = args && typeof args === "object" && !Array.isArray(args) &&
+    (pairing ? Object.keys(args).length === 1 && typeof args.challenge === "string" &&
+      /^[A-Za-z0-9_-]{43}$/.test(args.challenge) : Object.keys(args).length === 0);
+  if (!availableTools.some(tool => tool.name === name) || !validArgs) {
     return error(-32602, "Unknown tool or unexpected arguments");
   }
   if (!subject) return error(-32001, "ChatGPT identity required");
   const principal = { subject, client: "chatgpt", scopes: ["portfolio:read", "portfolio:write"] };
   try {
-    const state = name === "get_sync_test_portfolio"
-      ? readRecord(await read(db, subject), principal)
-      : await writeFixture(db, principal);
+    let state;
+    if (useRelay) {
+      const routes = {
+        approve_sync_test_device: ["/site/approve", args],
+        revoke_sync_test_devices: ["/site/revoke", {}],
+        get_sync_test_portfolio: ["/site/portfolio"],
+        write_sync_test_record: ["/site/fixture", {}],
+      };
+      state = await relayCall(env, subject, ...routes[name]);
+    } else {
+      state = name === "get_sync_test_portfolio"
+        ? readRecord(await read(db, subject), principal)
+        : await writeFixture(db, principal);
+    }
     return reply({ content: [{ type: "text", text: JSON.stringify(state) }] });
   } catch (cause) {
     return reply({ isError: true, content: [{ type: "text", text: errorMessage(cause) }] });
@@ -108,6 +169,19 @@ async function rpc(request, db, subject) {
 
 function errorMessage(cause) {
   return cause.status === 409 ? cause.message : "Synchronization unavailable";
+}
+
+function pairingPage(challenge) {
+  const accepted = challenge === null;
+  return new Response(`<!doctype html><html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Blink GPT device test</title>
+<main><h1>${accepted ? "Device test approved" : "Approve this synthetic device test?"}</h1>
+<p>${accepted ? "Return to Blink GPT to finish the test." : "Only approve a test you started from your Blink GPT device."}</p>
+${accepted ? "" : `<form method="post" action="/pair-test?challenge=${challenge}"><button type="submit">Approve synthetic test</button></form>`}
+</main></html>`, { headers: { ...headers, "Content-Type": "text/html; charset=utf-8",
+    "Referrer-Policy": "no-referrer",
+    "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'; form-action 'self'" } });
 }
 
 function page(state) {
@@ -136,16 +210,26 @@ export default {
     const url = new URL(request.url);
     const subject = request.headers.get("oai-authenticated-user-id");
     if (url.pathname === "/mcp" && request.method === "POST") {
-      return rpc(request, env.DB, subject);
+      return rpc(request, env, subject);
     }
     if (!subject) return json({ error: "ChatGPT identity required" }, 401);
     const principal = { subject, client: "chatgpt", scopes: ["portfolio:read"] };
     try {
-      if (url.pathname === "/" && request.method === "GET") {
-        return page(readRecord(await read(env.DB, subject), principal));
+      if (url.pathname === "/pair-test" && env.BLINK_RELAY_ORIGIN && env.BLINK_SITE_KEY) {
+        const challenge = url.searchParams.get("challenge");
+        if (!challenge || !/^[A-Za-z0-9_-]{43}$/.test(challenge)) return json({ error: "Invalid challenge" }, 400);
+        if (request.method === "GET") return pairingPage(challenge);
+        if (request.method === "POST") {
+          if (request.headers.get("Origin") !== url.origin) return json({ error: "Access denied" }, 403);
+          await relayCall(env, subject, "/site/approve", { challenge });
+          return pairingPage(null);
+        }
       }
-      if (url.pathname === "/api/v1/portfolio" && request.method === "GET") {
-        return json(readRecord(await read(env.DB, subject), principal));
+      if (request.method === "GET" && ["/", "/api/v1/portfolio"].includes(url.pathname)) {
+        const state = env.BLINK_RELAY_ORIGIN && env.BLINK_SITE_KEY
+          ? await relayCall(env, subject, "/site/portfolio")
+          : readRecord(await read(env.DB, subject), principal);
+        return url.pathname === "/" ? page(state) : json(state);
       }
       return json({ error: "Not found" }, 404);
     } catch (cause) {
@@ -153,3 +237,5 @@ export default {
     }
   },
 };
+
+export { read, writeFixture };

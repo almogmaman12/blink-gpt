@@ -23,3 +23,11 @@ Use the same durable user-scoped record for the canonical private Sites MCP plug
 Run `node sync/roundtrip.test.mjs` from repository root. Tests exercise the exact same domain functions through two simulated clients, replay, stale revisions, duplicate/conflicting rows, tenant isolation, read-only access, analysis isolation, invalid payloads and plan updates. These tests do NOT establish real network, identity, persistent storage, or device connectivity.
 
 Live acceptance: ChatGPT saves synthetic snapshot -> Android retrieves it; Android imports synthetic transaction -> ChatGPT retrieves it; restart backend and app -> both see records; expired/revoked credential and other owner denied; concurrent edits conflict; no sensitive logs; clear synthetic records. Only after these pass migrate real data and begin Compose dashboard. No new paid services or branches.
+
+## Synthetic relay deployment
+
+The owner-private Sites deployment authenticates ChatGPT and the browser approval page. Sites sends a verified, Site-scoped subject over a separate server credential to the Cloudflare Worker. Android never receives that credential. The Worker holds the shared synthetic portfolio in Cloudflare D1 when the relay is enabled. Sites' original prototype D1 remains separate and is not read during relay operation. The Worker accepts only fixed synthetic writes.
+
+The debug APK includes a separate **Blink GPT Sync Test** launcher. The device generates its verifier locally. The browser opens the private approval page with only its SHA-256 challenge. After approval, **Finish linking** exchanges the verifier exactly once for a 15-minute bearer token. **Revoke this test session** invalidates that token. The test client keeps the credential in memory. The debug launcher is excluded from release APKs.
+
+Run `node sync/relay/worker.test.mjs` alongside the original tests. Local tests verify SQLite-backed atomic challenge exchange, session expiry and revocation, subject isolation, both write directions, and database reopen. They do not substitute for an authenticated device run against the live Site and Worker.

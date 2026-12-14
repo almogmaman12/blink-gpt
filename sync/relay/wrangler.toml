@@ -1,0 +1,11 @@
+name = "blink-gpt-sync-test"
+main = "worker.mjs"
+compatibility_date = "2026-12-14"
+workers_dev = true
+preview_urls = false
+
+[[d1_databases]]
+binding = "DB"
+database_name = "blink-gpt-sync-test"
+database_id = "dd82e330-9e35-4f96-9fae-92284790f2f5"
+migrations_dir = "drizzle"

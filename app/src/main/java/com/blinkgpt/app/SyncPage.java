@@ -34,10 +34,7 @@ final class SyncPage {
             long timestamp = sync.lastSyncMillis();
             if (timestamp > 0) label(card, activity.local("Last sync") + " " +
                 DateFormat.getDateTimeInstance().format(new Date(timestamp)), false);
-            activity.button(card, "Sync now", () -> run(true, () -> {
-                sync.refreshPortfolio();
-                return null;
-            }));
+            activity.button(card, "Sync now", this::refreshNow);
             activity.button(card, "Review pending updates", this::pendingUpdates);
             activity.button(card, "Revoke this device", () -> new AlertDialog.Builder(activity)
                 .setTitle(activity.local("Revoke this device"))
@@ -61,7 +58,18 @@ final class SyncPage {
         }
     }
 
-    void refreshNow() { if(!linked()){activity.screen("Portfolio sync");return;}run(true,()->{sync.refreshPortfolio();return null;}); }
+    void refreshNow() {
+        if(!linked()){activity.screen("Portfolio sync");return;}
+        run(true,()->{
+            sync.refreshPortfolio();
+            activity.runOnUiThread(()->{
+                if(activity.isFinishing() || activity.isDestroyed()) return;
+                if(activity.marketEnabled()) activity.requestQuotes(true);
+                else activity.toast("Saved records synced. Enable market prices to refresh valuations.");
+            });
+            return null;
+        });
+    }
 
     void refreshOnResume() {
         if (sync.pendingLink() || linked() && System.currentTimeMillis() - sync.lastSyncMillis() >= 44000) {

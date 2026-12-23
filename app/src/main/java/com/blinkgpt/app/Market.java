@@ -48,6 +48,17 @@ final class Market {
   double pc=o.optDouble("pc",Double.NaN);if(Double.isFinite(pc)&&pc>0)q.put("previousClose",pc);return q;
  }
  static JSONObject fetchWithFallback(String ticker,String token)throws Exception{
+  // The shared ledger uses POLI for Bank Hapoalim on the Tel Aviv exchange.
+  if("POLI".equals(symbol(ticker))){
+   JSONObject q=fetch("POLI.TA");
+   String currency=q.getString("currency");
+   if("ILA".equals(currency)){
+    q.put("price",new java.math.BigDecimal(q.getString("price")).movePointLeft(2).toPlainString());
+    if(q.has("previousClose"))q.put("previousClose",new java.math.BigDecimal(q.getString("previousClose")).movePointLeft(2).toPlainString());
+    q.put("currency","ILS");
+   }else if(!"ILS".equals(currency))throw new IOException("Unexpected Tel Aviv quote currency");
+   return q.put("providerSymbol","POLI.TA").put("symbol","POLI");
+  }
   try{return fetch(ticker);}catch(Exception first){
    String s=symbol(ticker);if(token==null||token.isEmpty()||!s.matches("[A-Z]{1,5}"))throw first;
    HttpURLConnection c=(HttpURLConnection)new URL("https://finnhub.io/api/v1/quote?symbol="+s).openConnection();c.setInstanceFollowRedirects(false);c.setConnectTimeout(6000);c.setReadTimeout(6000);c.setRequestProperty("X-Finnhub-Token",token);

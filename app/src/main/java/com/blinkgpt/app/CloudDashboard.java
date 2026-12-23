@@ -66,6 +66,8 @@ final class CloudDashboard {
   if(s.partial||s.mixedValuations)a.label(hero,"Based on incomplete or differently dated holdings",12,MUTED,false);
   if((v.missing>0||s.invalidPositions>0)&&s.positions.length()>0)a.label(hero,"Some positions have no matching valuation",12,0xffffce94,false);
   brokerageChanges(hero);
+  if(a.marketEnabled()&&s.positions.length()>0&&!v.market)a.label(hero,a.local("Market prices unavailable or incomplete. Showing recorded values."),12,0xffffce94,false);
+  if(a.marketEnabled()&&!a.quoteErrors.isEmpty())a.label(hero,a.local("Some prices could not be refreshed."),12,0xffffce94,false);
   if(!a.marketEnabled()&&s.positions.length()>0)quoteConsent(hero);
   else if(a.marketEnabled()&&s.positions.length()>0){TextView refresh=a.text(a.quoteBusy?"Refreshing…":"Refresh prices",13,ACCENT,true);refresh.setMinHeight(a.dp(48));refresh.setGravity(Gravity.CENTER);hero.addView(refresh);refresh.setOnClickListener(x->{a.requestQuotes(true);a.screen(a.tab);});}
   history(hero,array(state,"holdingsHistory"));

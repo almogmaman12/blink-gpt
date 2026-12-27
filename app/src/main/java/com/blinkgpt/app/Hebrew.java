@@ -456,6 +456,47 @@ final class Hebrew {
   words.put("Other eligible securities","ניירות ערך נוספים שנכללים");
   words.put("Excludes cash, other currencies and plan exclusions. Comparison only, not a trade recommendation.","לא כולל מזומן, מטבעות אחרים וניירות שהוחרגו מהתוכנית. השוואה בלבד, לא המלצת מסחר.");
   words.put("Refresh failed; retained previous quote.","הרענון נכשל; המחיר הקודם נשמר.");
+  words.put("An update check or download is already running","בדיקת עדכון או הורדה כבר מתבצעת");
+  words.put("Installed version","גרסה מותקנת");
+  words.put("Available version","גרסה זמינה");
+  words.put("Download size","גודל ההורדה");
+  words.put("Interrupted downloads can be resumed. Android will confirm installation.","אפשר להמשיך הורדות שנקטעו. ההתקנה תתבצע באישור Android.");
+  words.put("No newer published release was found.","לא נמצאה גרסה חדשה יותר.");
+  words.put("Could not read a valid published release. Check your connection and try again.","לא ניתן לקרוא גרסה שפורסמה. בדוק את החיבור ונסה שוב.");
+  words.put("Retry","נסה שוב");
+  words.put("Preparing update…","מכין את העדכון…");
+  words.put("You can pause and resume by checking for the same update again.","אפשר להשהות ולהמשיך דרך בדיקה חוזרת של אותו עדכון.");
+  words.put("This release has no checksum; an interrupted download restarts. The APK certificate is still checked.","אין סכום ביקורת לגרסה זו; הורדה שנקטעה תתחיל מחדש. חתימת ה־APK עדיין נבדקת.");
+  words.put("Downloading update","מוריד עדכון");
+  words.put("Pause download","השהיית הורדה");
+  words.put("Pausing download…","משהה הורדה…");
+  words.put("Update paused. Your downloaded bytes were kept.","ההורדה הושהתה. הנתונים שהורדו נשמרו.");
+  words.put("Update could not be completed","לא ניתן היה להשלים את העדכון");
+  words.put("Verifying downloaded update","מאמת את העדכון שהורד");
+  words.put("Connection interrupted. Retrying…","החיבור נקטע. מנסה שוב…");
+  words.put("The APK was verified and kept. Retry installation when Android allows it.","קובץ ה־APK אומת ונשמר. נסה להתקין שוב כש־Android יאפשר זאת.");
+  words.put("Download interrupted. Any valid partial download was kept. Check your connection and retry.","ההורדה נקטעה. נתונים חלקיים תקינים נשמרו. בדוק את החיבור ונסה שוב.");
+  words.put("Could not save the APK. Check available device storage and retry.","לא ניתן לשמור את קובץ העדכון. בדוק מקום אחסון פנוי ונסה שוב.");
+  words.put("GitHub returned an unexpected download response. No unverified APK was opened.","התקבלה תשובת הורדה לא צפויה מ־GitHub. לא נפתח קובץ לא מאומת.");
+  words.put("The downloaded APK did not match the published checksum. It was rejected. Retry to download again.","קובץ העדכון לא תאם לסכום הביקורת שפורסם ונדחה. נסה להוריד מחדש.");
+  words.put("A secure connection to GitHub could not be established. No security checks were bypassed.","לא ניתן ליצור חיבור מאובטח ל־GitHub. לא בוצע מעקף של בדיקות אבטחה.");
+  words.put("The APK does not belong to Blink GPT. It was rejected.","הקובץ אינו שייך ל־Blink GPT ונדחה.");
+  words.put("The APK version does not match the release or is not newer than your installed version.","גרסת הקובץ אינה תואמת לגרסה שפורסמה או אינה חדשה מהגרסה המותקנת.");
+  words.put("The APK signing certificate does not match your installed app. It was rejected.","חתימת הקובץ אינה תואמת ליישום המותקן. הקובץ נדחה.");
+  words.put("Android could not read the downloaded APK. It was rejected.","Android לא הצליח לקרוא את הקובץ שהורד. הקובץ נדחה.");
+  words.put("Could not verify or prepare the update. Your current app and data were not changed.","לא ניתן לאמת או להכין את העדכון. היישום והנתונים הקיימים לא שונו.");
+  words.put("Portfolio history","היסטוריית התיק");
+  words.put("Recorded portfolio history","היסטוריית תיק מתועדת");
+  words.put("Based on complete saved securities snapshots. Excludes cash; changes are not investment returns.","מבוסס על תמונות מצב מלאות ושמורות של ניירות ערך. לא כולל מזומן; השינויים אינם תשואה.");
+  words.put("Range ends at latest saved snapshot","הטווח מסתיים בתמונת המצב האחרונה");
+  words.put("Incomplete or invalid snapshots omitted","תמונות מצב חלקיות או לא תקינות הושמטו");
+  words.put("Latest recorded value","שווי מתועד אחרון");
+  words.put("Snapshot value change","שינוי בשווי המתועד");
+  words.put("Only one complete snapshot in this range","רק תמונת מצב מלאה אחת בטווח זה");
+  words.put("Recorded snapshots","תמונות מצב מתועדות");
+  words.put("Show older snapshots","הצגת תמונות מצב ישנות יותר");
+  words.put("View complete dated snapshots","הצגת תמונות מצב מלאות לפי תאריך");
+  words.put("A saved price condition was met.","תנאי מחיר שמור התקיים.");
  }
  static String text(String s){return words.getOrDefault(s,s);}
 }

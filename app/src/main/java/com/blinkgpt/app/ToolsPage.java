@@ -93,7 +93,7 @@ final class ToolsPage {
   });
  }
 
- void checkAlerts(){JSONArray rows=alerts();for(int i=0;i<rows.length();i++){JSONObject r=rows.optJSONObject(i);if(r==null)continue;JSONObject q=a.quotes.optJSONObject(r.optString("symbol"));if(q!=null&&AlertWorker.notifyIfHit(a,r.optString("id"),q))a.toast("Price alert triggered: "+r.optString("symbol"));}}
+ void checkAlerts(){JSONArray rows=alerts();for(int i=0;i<rows.length();i++){JSONObject r=rows.optJSONObject(i);if(r==null)continue;JSONObject q=a.quotes.optJSONObject(r.optString("symbol"));if(q!=null&&AlertWorker.notifyIfHit(a,r.optString("id"),q))a.toast(p().getBoolean("privacyMode",false)||p().getBoolean("deviceLock",false)?"A saved price condition was met.":"Price alert triggered: "+r.optString("symbol"));}}
  void cashFlowSummary(LinearLayout c){
   JSONArray rows=a.arr("transactions");Map<String,Double> deposits=new TreeMap<>(),withdrawals=new TreeMap<>(),fees=new TreeMap<>(),credits=new TreeMap<>(),dividends=new TreeMap<>(),monthBuys=new TreeMap<>();
   String month=LocalDate.now().toString().substring(0,7);
@@ -116,7 +116,7 @@ final class ToolsPage {
  }
 
 
- void checkUpdate(){a.toast("Checking GitHub releases");a.marketIo.execute(()->{try{JSONObject latest=Updates.latest();String current=a.getPackageManager().getPackageInfo(a.getPackageName(),0).versionName;boolean available=latest!=null&&Updates.compare(latest.optString("tag_name"),current)>0;a.runOnUiThread(()->{if(a.isDestroyed())return;new AlertDialog.Builder(a).setTitle(available?"New release available":"Release check").setMessage(available?"Installed "+current+" • available "+latest.optString("tag_name")+". Back up your data first. Android will only install an update signed with the same key.":"Installed "+current+". No newer published release was found. Development artifacts may be newer but can use different debug signing keys.").setNegativeButton(a.local("Close"),null).setPositiveButton(available?"Download verified update":"Open releases",(d,w)->{if(available)downloadUpdate(latest);else open("https://github.com/almogmaman12/blink-gpt/releases");}).show();});}catch(Exception e){a.runOnUiThread(()->a.toast("Release check unavailable"));}});}
+ void checkUpdate(){a.updateController.check();}
 
  void companyData(String s){
   String token=p().getString("finnhubToken","");
@@ -134,12 +134,6 @@ final class ToolsPage {
   EditText e=new EditText(a);e.setMinLines(6);StringBuilder old=new StringBuilder();JSONArray rows=a.splitActions();for(int i=0;i<rows.length();i++){JSONObject r=rows.optJSONObject(i);if(r!=null)old.append(r.optString("symbol")).append(",").append(r.optString("date")).append(",").append(r.optString("numerator")).append(",").append(r.optString("denominator")).append("\n");}e.setText(old.toString());LinearLayout l=a.column();a.label(l,"Enter verified splits as TICKER,YYYY-MM-DD,new shares,old shares. Only affects trade-derived positions before the effective date. Never enter a split already reflected in imported quantities. Confirm against your broker.",13,MUTED,false);l.addView(e);CheckBox confirm=new CheckBox(a);confirm.setText("I verified these adjustments against my broker");l.addView(confirm);
   AlertDialog d=new AlertDialog.Builder(a).setTitle(a.local("Verified stock splits")).setView(l).setNegativeButton(a.local("Cancel"),null).setPositiveButton(a.local("Save"),null).create();
   d.setOnShowListener(x->d.getButton(-1).setOnClickListener(v->{try{if(!confirm.isChecked())throw new IllegalArgumentException();JSONArray next=new JSONArray();for(String line:e.getText().toString().split("\\r?\\n")){if(line.trim().isEmpty())continue;String[] q=line.split(",");if(q.length!=4)throw new IllegalArgumentException();next.put(new JSONObject().put("symbol",Market.symbol(q[0])).put("date",q[1].trim()).put("numerator",q[2].trim()).put("denominator",q[3].trim()));}Splits.validate(next);p().edit().putString("splits",next.toString()).commit();d.dismiss();a.screen("Portfolio");}catch(Exception ex){e.setError(a.local("Invalid or unconfirmed split adjustment"));}}));d.show();
- }
- void downloadUpdate(JSONObject release){
-  if(android.os.Build.VERSION.SDK_INT>=26&&!a.getPackageManager().canRequestPackageInstalls()){
-   new AlertDialog.Builder(a).setTitle(a.local("Allow app updates")).setMessage(a.local("Android requires permission to install apps from this source. Enable it only if you trust Blink GPT, then check the update again.")).setNegativeButton(a.local("Cancel"),null).setPositiveButton(a.local("Open settings"),(d,w)->{try{a.startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+a.getPackageName())));}catch(Exception e){a.toast("Open Android install settings manually");}}).show();return;
-  }
-  a.toast("Downloading and checking APK signature");a.marketIo.execute(()->{try{File file=Updates.download(a,Updates.asset(release));a.runOnUiThread(()->{if(a.isDestroyed()||a.isFinishing())return;try{Uri uri=androidx.core.content.FileProvider.getUriForFile(a,a.getPackageName()+".updates",file);a.startActivity(new Intent(Intent.ACTION_VIEW).setDataAndType(uri,"application/vnd.android.package-archive").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));}catch(Exception ex){a.toast("Android installer unavailable");}});}catch(Exception e){a.runOnUiThread(()->a.toast("Update rejected: "+e.getMessage()));}});
  }
 
  void simpleSettings(){

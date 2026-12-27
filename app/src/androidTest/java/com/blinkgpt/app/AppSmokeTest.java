@@ -68,6 +68,13 @@ public class AppSmokeTest{
      assertTrue(hasText(a.root,"Valued positions"));assertTrue(hasText(a.root,"1 / 1"));
      a.root.removeAllViews();new CloudDashboard(a,new PortfolioSync(a),state).plan(false);
      assertTrue(hasText(a.root,"Current vs target allocation"));assertTrue(hasText(a.root,"100.00%"));
+     state.put("holdingsHistory",new JSONArray("""
+      [{"asOf":"2026-01-01","missing":0,"totals":{"USD":"20"}},{"asOf":"2026-02-01","missing":0,"totals":{"USD":"30"}}]
+      """));
+     a.root.removeAllViews();new CloudDashboard(a,new PortfolioSync(a),state).historyPage();
+     assertTrue(hasText(a.root,"Recorded portfolio history"));assertTrue(hasText(a.root,"Snapshot value change · +$10.00"));
+     assertTrue(hasText(a.root,"$30.00"));
+
      a.getPreferences(0).edit().putBoolean("hebrewUi",true).commit();
      a.root.removeAllViews();new CloudDashboard(a,new PortfolioSync(a),state).holdingDetails("DEMO","USD");
      assertTrue(hasText(a.root,"פירוט ההחזקה"));

@@ -588,7 +588,7 @@ final class SyncPage {
                     } catch (android.content.ActivityNotFoundException error) {
                         activity.toast("Open a browser to continue.");
                     }
-                } else if (shouldRender && java.util.Arrays.asList("Home", "Portfolio sync", "Migration preview", "Portfolio", "Insights", "Activity", "Plan", "Holding details", "Data quality").contains(activity.tab)) {
+                } else if (shouldRender && java.util.Arrays.asList("Home", "Portfolio sync", "Migration preview", "Portfolio", "Insights", "Activity", "Plan", "Holding details", "Data quality", "Portfolio history").contains(activity.tab)) {
                     activity.screen(activity.tab);
                 }
             });

@@ -26,9 +26,11 @@ public class MainActivity extends Activity {
  static final String PROMPT="Extract only visible financial data from these Blink screenshots or statements. Return ONLY a JSON object with holdings (array of {symbol, quantity, value, cost, currency}), transactions (array of {date,type,symbol,quantity,amount,currency,reference}), and asOf (ISO date if visible). Use null for unknown fields; do not estimate or invent. Types: buy, sell, deposit, withdrawal, dividend, fee, tax, other. Do not infer missing transactions. Distinguish current value from cost, and USD from ILS. Omit account numbers and identifying information. Return empty arrays if not shown.";
  LinearLayout root; ScrollView pageScroll; String tab="Home", exportPending=""; JSONObject data; ArrayList<Uri> images=new ArrayList<>();
  final ExecutorService io=Executors.newSingleThreadExecutor();
+ final UpdateController updateController=new UpdateController(this);
  boolean busy=false;
  ActivityLedger.Filter activityFilter=new ActivityLedger.Filter();
  String holdingSymbol="", holdingCurrency="";
+ long historyRange=Long.MAX_VALUE;
  void openActivity(String symbol,String currency){activityFilter=new ActivityLedger.Filter();activityFilter.symbol=symbol;activityFilter.currency=currency;screen("Activity");}
  void openHolding(String symbol,String currency){holdingSymbol=symbol;holdingCurrency=currency;screen("Holding details");}
  boolean portfolioSyncBusy=false;
@@ -50,6 +52,7 @@ public class MainActivity extends Activity {
   super.onResume();
   portfolioSyncHandler.post(pollPortfolio);
  }
+ @Override protected void onDestroy(){updateController.close();super.onDestroy();}
  @Override protected void onPause(){
   portfolioSyncHandler.removeCallbacks(pollPortfolio);
   super.onPause();
@@ -87,6 +90,7 @@ public class MainActivity extends Activity {
   else if(name.equals("Activity"))new ActivityPage(this).show();
   else if(name.equals("Holding details"))new CloudDashboard(this).holdingDetails(holdingSymbol,holdingCurrency);
   else if(name.equals("Data quality"))new CloudDashboard(this).dataQuality();
+  else if(name.equals("Portfolio history"))new CloudDashboard(this).historyPage();
   else if(name.equals("Performance"))new ToolsPage(this).dashboard();
   else if(name.equals("AI"))new ChatStudio(this).screen();
   else if(name.equals("Tools"))new AdvancedPage(this).screen();
@@ -113,7 +117,7 @@ public class MainActivity extends Activity {
  }
  @Override public void onBackPressed(){
   if(tab.startsWith("Tool:"))screen("Tools");
-  else if(Arrays.asList("Holdings","Activity","Performance","Plan","Holding details","Data quality").contains(tab))screen("Portfolio");
+  else if(Arrays.asList("Holdings","Activity","Performance","Plan","Holding details","Data quality","Portfolio history").contains(tab))screen("Portfolio");
   else if(Arrays.asList("AI","Research","Tools").contains(tab))screen("Insights");
   else if(tab.equals("Export")||tab.equals("Migration preview")||tab.equals("Portfolio sync")||tab.equals("Advanced settings"))screen("Settings");
   else if(!tab.equals("Home"))screen("Home");
@@ -143,14 +147,21 @@ public class MainActivity extends Activity {
  Map<String,String> quoteErrors=new TreeMap<>();
  boolean quoteBusy=false;
  long lastAttempt=0;
+ long quoteAttemptSequence=0;
+ final Map<String,Long> quoteAttemptOrder=new HashMap<>();
  boolean marketEnabled(){return getPreferences(0).getBoolean("marketEnabled",false);}
  void loadQuotes(){try{quotes=new JSONObject(getPreferences(0).getString("quotes","{}"));}catch(Exception ignored){quotes=new JSONObject();}}
  Set<String> quoteSymbols(){
   Set<String> out=new TreeSet<>();
-  PortfolioSync sync=new PortfolioSync(this);if(sync.linked()){JSONObject shared=sync.cachedPortfolio();if(shared==null)return out;JSONArray rows=new CloudDashboard.Snapshot(shared).positions;for(int i=0;i<rows.length();i++){JSONObject row=rows.optJSONObject(i);if(row!=null){String symbol=Market.symbol(row.optString("symbol"));if(!symbol.isEmpty())out.add(symbol);}}return out;}
-  for(String section:new String[]{"holdings","transactions"}){JSONArray rows=arr(section);for(int i=0;i<rows.length();i++){JSONObject row=rows.optJSONObject(i);if(row==null)continue;if(section.equals("transactions")&&!Arrays.asList("buy","sell").contains(val(row,"type")))continue;String s=Market.symbol(val(row,"symbol"));if(!s.isEmpty())out.add(s);}}
-  JSONArray alerts=new ToolsPage(this).alerts();for(int i=0;i<alerts.length();i++){JSONObject r=alerts.optJSONObject(i);if(r!=null&&!r.optBoolean("triggered")){String s=Market.symbol(r.optString("symbol"));if(!s.isEmpty())out.add(s);}}
-  out.addAll(new AdvancedPage(this).watchSymbols());JSONArray paper=new ChatStudio(this).array("paperPositions");for(int i=0;i<paper.length();i++){JSONObject row=paper.optJSONObject(i);if(row!=null){String s=Market.symbol(row.optString("symbol"));if(!s.isEmpty())out.add(s);}}
+  PortfolioSync sync=new PortfolioSync(this);
+  if(sync.linked()){
+   JSONObject shared=sync.cachedPortfolio();if(shared!=null){JSONArray rows=new CloudDashboard.Snapshot(shared).positions;for(int i=0;i<rows.length();i++){JSONObject row=rows.optJSONObject(i);if(row!=null){String symbol=Market.symbol(row.optString("symbol"));if(!symbol.isEmpty())out.add(symbol);}}}
+  }else{
+   for(String section:new String[]{"holdings","transactions"}){JSONArray rows=arr(section);for(int i=0;i<rows.length();i++){JSONObject row=rows.optJSONObject(i);if(row==null)continue;if(section.equals("transactions")&&!Arrays.asList("buy","sell").contains(val(row,"type")))continue;String symbol=Market.symbol(val(row,"symbol"));if(!symbol.isEmpty())out.add(symbol);}}
+   out.addAll(new AdvancedPage(this).watchSymbols());JSONArray paper=new ChatStudio(this).array("paperPositions");for(int i=0;i<paper.length();i++){JSONObject row=paper.optJSONObject(i);if(row!=null){String symbol=Market.symbol(row.optString("symbol"));if(!symbol.isEmpty())out.add(symbol);}}
+  }
+  // Locally configured price alerts apply regardless of whether the portfolio is linked.
+  JSONArray alerts=new ToolsPage(this).alerts();for(int i=0;i<alerts.length();i++){JSONObject r=alerts.optJSONObject(i);if(r!=null&&!r.optBoolean("triggered")){String symbol=Market.symbol(r.optString("symbol"));if(!symbol.isEmpty())out.add(symbol);}}
   return out;
  }
  void requestQuotes(boolean force){
@@ -159,10 +170,11 @@ public class MainActivity extends Activity {
   long now=System.currentTimeMillis();if(!force&&now-lastAttempt<300000)return;
   List<String> todo=new ArrayList<>();for(String s:symbols){JSONObject q=quotes.optJSONObject(s);if(force||q==null||!Market.fresh(q,now))todo.add(s);}
   if(todo.isEmpty())return;
-  if(todo.size()>25)todo=new ArrayList<>(todo.subList(0,25));
-  final List<String> batch=todo;quoteBusy=true;lastAttempt=now;quoteErrors.clear();
+  quoteAttemptOrder.keySet().retainAll(symbols);
+  final List<String> batch=QuoteBatch.take(todo,quoteAttemptOrder,25);
+  for(String symbol:batch)quoteAttemptOrder.put(symbol,++quoteAttemptSequence);quoteBusy=true;lastAttempt=now;quoteErrors.clear();
   marketIo.execute(()->{Map<String,JSONObject> fetched=new TreeMap<>();Map<String,String> errors=new TreeMap<>();for(String s:batch){try{fetched.put(s,Market.fetchWithFallback(s,getPreferences(0).getString("finnhubToken","")));}catch(Exception e){errors.put(s,e.getMessage()==null?"Unavailable":e.getMessage());}}try{fetched.put("USDILS=X",Market.fetchFx());}catch(Exception e){errors.put("USDILS=X","Exchange rate unavailable");}
-   runOnUiThread(()->{if(isFinishing()||isDestroyed())return;quoteBusy=false;if(!marketEnabled())return;quoteErrors=errors;try{for(var e:fetched.entrySet())quotes.put(e.getKey(),e.getValue());getPreferences(0).edit().putString("quotes",quotes.toString()).apply();if(!new PortfolioSync(this).linked()){new ToolsPage(this).capture();new ToolsPage(this).checkAlerts();}}catch(Exception ignored){}if(tab.equals("Home")||tab.equals("Portfolio")||tab.equals("Holdings")||tab.equals("Holding details")||tab.equals("Data quality")||tab.equals("Plan")||tab.equals("Tool:Watchlist")||tab.equals("Tool:Paper portfolio"))screen(tab);});
+   runOnUiThread(()->{if(isFinishing()||isDestroyed())return;quoteBusy=false;if(!marketEnabled())return;quoteErrors=errors;try{for(var e:fetched.entrySet())quotes.put(e.getKey(),e.getValue());getPreferences(0).edit().putString("quotes",quotes.toString()).apply();if(!new PortfolioSync(this).linked())new ToolsPage(this).capture();new ToolsPage(this).checkAlerts();}catch(Exception ignored){}if(tab.equals("Home")||tab.equals("Portfolio")||tab.equals("Holdings")||tab.equals("Holding details")||tab.equals("Data quality")||tab.equals("Plan")||tab.equals("Tool:Watchlist")||tab.equals("Tool:Paper portfolio"))screen(tab);});
   });
  }
  String quoteDate(long seconds){if(seconds<=0)return "Unknown";return new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm z",Locale.US).format(new Date(seconds*1000));}

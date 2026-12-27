@@ -17,7 +17,7 @@ final class HomeUi {
  static final String[] DEST={"Home","Portfolio","Insights","Settings"};
  static final String[] ICONS={"home","chart","chat","settings"};
  static int selected(String page){
-  if(Arrays.asList("Portfolio","Holdings","Activity","Performance","Plan").contains(page))return 1;
+  if(Arrays.asList("Portfolio","Holdings","Activity","Performance","Plan","Holding details","Data quality").contains(page))return 1;
   if(page.startsWith("Tool:")||Arrays.asList("Insights","AI","Research","Tools").contains(page))return 2;
   if(Arrays.asList("Home","Import").contains(page))return 0;
   return 3;
@@ -77,7 +77,7 @@ final class HomeUi {
   if(positions.length()==0)a.label(holdings,"No positions imported yet",14,MUTED,false);
   Map<Integer,JSONObject> by=new HashMap<>();for(int i=0;i<values.length();i++){JSONObject q=values.optJSONObject(i);if(q!=null)by.put(q.optInt("positionIndex",-1),q);}
   for(int i=0;i<Math.min(positions.length(),5);i++){JSONObject p=positions.optJSONObject(i);if(p==null)continue;if(i>0)divider(holdings);position(holdings,p,by.get(i));}
-  LinearLayout recent=a.card(a.root);section(recent,"Recent activity","See all",()->a.screen("Activity"));JSONArray tx=a.arr("transactions");
+  LinearLayout recent=a.card(a.root);section(recent,"Recent activity","See all",()->a.openActivity("",""));JSONArray tx=a.arr("transactions");
   if(tx.length()==0)a.label(recent,"No transactions imported yet",14,MUTED,false);else for(int index:recentIndices(tx,3)){JSONObject p=tx.optJSONObject(index);if(p!=null){transaction(recent,p);divider(recent);}}
  }
  void migrationPreview(){
@@ -118,7 +118,7 @@ final class HomeUi {
   LinearLayout card=a.card(a.root);
   tile(card,"chart","Performance & allocation","History, allocation and returns",()->a.screen("Performance"));
   divider(card);
-  tile(card,"import","Transaction history","Search your imported transactions",()->a.screen("Activity"));
+  tile(card,"import","Transaction history","Search your imported transactions",()->a.openActivity("",""));
   divider(card);
   tile(card,"plan","Monthly investment plan","Budget, targets and contribution planning",()->a.screen("Plan"));
   holdings();
@@ -153,10 +153,9 @@ final class HomeUi {
    else if(p.has("cost"))a.label(overview,"Imported cost: "+p.optString("currency")+" "+p.optString("cost"),12,MUTED,false);
   }
   a.marketCard();
-  LinearLayout manage=a.card(a.root);section(manage,"Manage portfolio data",null,null);tile(manage,"import","Import portfolio data","Update your holdings and transactions",()->a.screen("Import"));divider(manage);tile(manage,"plan","Edit or review saved JSON","Advanced portfolio data editor",()->a.edit(a.data.toString(),"Replace saved data",true));divider(manage);tile(manage,"chart","Transaction history","Search your imported transactions",()->a.screen("Activity"));
+  LinearLayout manage=a.card(a.root);section(manage,"Manage portfolio data",null,null);tile(manage,"import","Import portfolio data","Update your holdings and transactions",()->a.screen("Import"));divider(manage);tile(manage,"plan","Edit or review saved JSON","Advanced portfolio data editor",()->a.edit(a.data.toString(),"Replace saved data",true));divider(manage);tile(manage,"chart","Transaction history","Search your imported transactions",()->a.openActivity("",""));
  }
 
- void activity(){CloudDashboard dashboard=new CloudDashboard(a);dashboard.status();LinearLayout c=a.card(a.root);section(c,"Transaction history",null,null);JSONArray tx=dashboard.sync.linked()?CloudDashboard.array(dashboard.state,"transactions"):a.arr("transactions");EditText query=new EditText(a);query.setSingleLine(true);query.setHint(a.local("Search symbol, date or type"));c.addView(query);LinearLayout list=a.column();c.addView(list);List<Integer> ordered=recentIndices(tx,tx.length());Runnable render=()->{list.removeAllViews();String search=query.getText().toString().trim().toLowerCase(Locale.ROOT);int shown=0,matched=0;for(int i:ordered){JSONObject t=tx.optJSONObject(i);if(t==null||!t.toString().toLowerCase(Locale.ROOT).contains(search))continue;matched++;if(shown>=100)continue;transaction(list,t);a.label(list,"Shares "+a.show(t,"quantity")+" • Price "+a.show(t,"averagePrice")+" • Fee "+a.show(t,"fee")+" • Cash "+a.show(t,"cashBalance"),12,MUTED,false);divider(list);shown++;}a.label(list,shown+" / "+matched+" matching transactions",12,MUTED,false);};query.addTextChangedListener(new android.text.TextWatcher(){public void beforeTextChanged(CharSequence s,int start,int count,int after){}public void onTextChanged(CharSequence s,int start,int before,int count){render.run();}public void afterTextChanged(android.text.Editable e){}});render.run();if(!dashboard.sync.linked())a.button(c,"Export complete history",()->a.screen("Export"));}
  void more(){LinearLayout c=a.card(a.root);section(c,"Manage",null,null);tile(c,"import","Import","Add reports and screenshots",()->a.screen("Import"));divider(c);tile(c,"export","Export","Share or back up portfolio data",()->a.screen("Export"));divider(c);tile(c,"tools","Tools","Calculators, ETF research and more",()->a.screen("Tools"));divider(c);tile(c,"settings","Settings","Privacy, alerts, language and updates",()->a.screen("Settings"));a.label(a.root,"Read-only • No brokerage login • No automatic trades",12,MUTED,false);}
  static final class Icon extends View {
   final String kind;final Paint p=new Paint(3);final int color;

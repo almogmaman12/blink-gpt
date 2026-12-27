@@ -27,6 +27,10 @@ public class MainActivity extends Activity {
  LinearLayout root; ScrollView pageScroll; String tab="Home", exportPending=""; JSONObject data; ArrayList<Uri> images=new ArrayList<>();
  final ExecutorService io=Executors.newSingleThreadExecutor();
  boolean busy=false;
+ ActivityLedger.Filter activityFilter=new ActivityLedger.Filter();
+ String holdingSymbol="", holdingCurrency="";
+ void openActivity(String symbol,String currency){activityFilter=new ActivityLedger.Filter();activityFilter.symbol=symbol;activityFilter.currency=currency;screen("Activity");}
+ void openHolding(String symbol,String currency){holdingSymbol=symbol;holdingCurrency=currency;screen("Holding details");}
  boolean portfolioSyncBusy=false;
  String portfolioSyncMessage="";
  TextView portfolioSyncStatus;
@@ -80,7 +84,9 @@ public class MainActivity extends Activity {
   else if(name.equals("Migration preview"))ui.migrationPreview();
   else if(name.equals("Portfolio sync"))new SyncPage(this).settings();
   else if(name.equals("Holdings")){requestQuotes(false);ui.holdings();}
-  else if(name.equals("Activity"))ui.activity();
+  else if(name.equals("Activity"))new ActivityPage(this).show();
+  else if(name.equals("Holding details"))new CloudDashboard(this).holdingDetails(holdingSymbol,holdingCurrency);
+  else if(name.equals("Data quality"))new CloudDashboard(this).dataQuality();
   else if(name.equals("Performance"))new ToolsPage(this).dashboard();
   else if(name.equals("AI"))new ChatStudio(this).screen();
   else if(name.equals("Tools"))new AdvancedPage(this).screen();
@@ -107,7 +113,7 @@ public class MainActivity extends Activity {
  }
  @Override public void onBackPressed(){
   if(tab.startsWith("Tool:"))screen("Tools");
-  else if(Arrays.asList("Holdings","Activity","Performance","Plan").contains(tab))screen("Portfolio");
+  else if(Arrays.asList("Holdings","Activity","Performance","Plan","Holding details","Data quality").contains(tab))screen("Portfolio");
   else if(Arrays.asList("AI","Research","Tools").contains(tab))screen("Insights");
   else if(tab.equals("Export")||tab.equals("Migration preview")||tab.equals("Portfolio sync")||tab.equals("Advanced settings"))screen("Settings");
   else if(!tab.equals("Home"))screen("Home");
@@ -156,7 +162,7 @@ public class MainActivity extends Activity {
   if(todo.size()>25)todo=new ArrayList<>(todo.subList(0,25));
   final List<String> batch=todo;quoteBusy=true;lastAttempt=now;quoteErrors.clear();
   marketIo.execute(()->{Map<String,JSONObject> fetched=new TreeMap<>();Map<String,String> errors=new TreeMap<>();for(String s:batch){try{fetched.put(s,Market.fetchWithFallback(s,getPreferences(0).getString("finnhubToken","")));}catch(Exception e){errors.put(s,e.getMessage()==null?"Unavailable":e.getMessage());}}try{fetched.put("USDILS=X",Market.fetchFx());}catch(Exception e){errors.put("USDILS=X","Exchange rate unavailable");}
-   runOnUiThread(()->{if(isFinishing()||isDestroyed())return;quoteBusy=false;if(!marketEnabled())return;quoteErrors=errors;try{for(var e:fetched.entrySet())quotes.put(e.getKey(),e.getValue());getPreferences(0).edit().putString("quotes",quotes.toString()).apply();if(!new PortfolioSync(this).linked()){new ToolsPage(this).capture();new ToolsPage(this).checkAlerts();}}catch(Exception ignored){}if(tab.equals("Home")||tab.equals("Portfolio")||tab.equals("Holdings")||tab.equals("Tool:Watchlist")||tab.equals("Tool:Paper portfolio"))screen(tab);});
+   runOnUiThread(()->{if(isFinishing()||isDestroyed())return;quoteBusy=false;if(!marketEnabled())return;quoteErrors=errors;try{for(var e:fetched.entrySet())quotes.put(e.getKey(),e.getValue());getPreferences(0).edit().putString("quotes",quotes.toString()).apply();if(!new PortfolioSync(this).linked()){new ToolsPage(this).capture();new ToolsPage(this).checkAlerts();}}catch(Exception ignored){}if(tab.equals("Home")||tab.equals("Portfolio")||tab.equals("Holdings")||tab.equals("Holding details")||tab.equals("Data quality")||tab.equals("Plan")||tab.equals("Tool:Watchlist")||tab.equals("Tool:Paper portfolio"))screen(tab);});
   });
  }
  String quoteDate(long seconds){if(seconds<=0)return "Unknown";return new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm z",Locale.US).format(new Date(seconds*1000));}

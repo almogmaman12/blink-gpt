@@ -12,7 +12,8 @@ import java.time.LocalDate;
 final class CloudDashboard {
  final MainActivity a; final HomeUi ui; final PortfolioSync sync; final JSONObject state;
  static final int FG=MainActivity.FG,MUTED=MainActivity.MUTED,ACCENT=MainActivity.ACCENT;
- CloudDashboard(MainActivity a){this.a=a;ui=new HomeUi(a);sync=new PortfolioSync(a);JSONObject cached=sync.linked()?sync.cachedPortfolio():null;state=cached==null?new JSONObject():cached;}
+ CloudDashboard(MainActivity a){this(a,new PortfolioSync(a),null);}
+ CloudDashboard(MainActivity a,PortfolioSync sync,JSONObject suppliedState){this.a=a;ui=new HomeUi(a);this.sync=sync;JSONObject cached=suppliedState!=null?suppliedState:sync.linked()?sync.cachedPortfolio():null;state=cached==null?new JSONObject():cached;}
  static JSONArray array(JSONObject o,String key){JSONArray r=o==null?null:o.optJSONArray(key);return r==null?new JSONArray():r;}
  static BigDecimal number(JSONObject o,String key){try{return o==null||o.isNull(key)?null:new BigDecimal(o.optString(key));}catch(Exception e){return null;}}
  static boolean known(String c){return "USD".equals(c)||"ILS".equals(c);}
@@ -73,6 +74,9 @@ final class CloudDashboard {
   history(hero,array(state,"holdingsHistory"));
   LinearLayout positions=a.card(a.root);ui.section(positions,"Holdings","See all",()->a.screen("Portfolio"));positions(positions,s,4);
   if(state.optJSONObject("plan")!=null)plan(true);
+  JSONArray tx=array(state,"transactions");
+  if(tx.length()>0){LinearLayout recent=a.card(a.root);ui.section(recent,"Recent activity","See all",()->a.openActivity("",""));for(int index:HomeUi.recentIndices(tx,3)){JSONObject row=tx.optJSONObject(index);if(row!=null){ui.transaction(recent,row);ui.divider(recent);}}}
+  if(s.positions.length()>0){LinearLayout review=a.card(a.root);ui.tile(review,"search","Data quality","Review valuation and quote coverage",()->a.screen("Data quality"));}
   JSONArray analyses=array(state,"analyses");JSONObject last=analyses.optJSONObject(analyses.length()-1);
   if(last!=null){LinearLayout insight=a.card(a.root);ui.section(insight,"Latest insight","See all",()->a.screen("Insights"));a.label(insight,last.optString("asOf")+" · "+a.local("Unverified analysis"),12,MUTED,false);String summary=last.optString("summary");a.label(insight,summary.length()>240?summary.substring(0,240)+"…":summary,15,FG,false);}
  }
@@ -101,13 +105,143 @@ final class CloudDashboard {
  }
  void stat(LinearLayout row,String title,int value){LinearLayout c=a.column();c.setPadding(a.dp(4),a.dp(6),a.dp(4),a.dp(6));row.addView(c,new LinearLayout.LayoutParams(0,-2,1));c.addView(a.text(title,12,MUTED,false));c.addView(a.text(Integer.toString(value),23,FG,true));}
  void history(LinearLayout card,JSONArray history){if(history.length()<2)return;LinearLayout ranges=ui.row(card),chart=a.column();card.addView(chart);String[] names={"1W","1M","1Y","All"};long[] days={7,30,365,Long.MAX_VALUE};for(int i=0;i<names.length;i++){long range=days[i];TextView b=a.text(names[i],12,ACCENT,true);b.setGravity(Gravity.CENTER);b.setMinHeight(a.dp(48));ranges.addView(b,new LinearLayout.LayoutParams(0,-2,1));b.setOnClickListener(v->{for(int j=0;j<ranges.getChildCount();j++)ranges.getChildAt(j).setBackground(null);b.setBackground(a.shape(0xff29463f,12));chart.removeAllViews();String cutoff="";try{if(range!=Long.MAX_VALUE)cutoff=LocalDate.parse(history.getJSONObject(history.length()-1).optString("asOf")).minusDays(range).toString();}catch(Exception ignored){}for(String c:new String[]{"USD","ILS"}){JSONArray points=new JSONArray();for(int j=0;j<history.length();j++){JSONObject r=history.optJSONObject(j);if(r==null||r.optInt("missing",1)!=0||r.optString("asOf").compareTo(cutoff)<0)continue;BigDecimal n=number(r.optJSONObject("totals"),c);if(n!=null)points.put(new JSONObject(Collections.singletonMap("value",n.toPlainString())));}if(points.length()>1){chart.addView(new HomeUi.Sparkline(a,points),new LinearLayout.LayoutParams(-1,a.dp(105)));a.label(chart,c+" · "+a.local("Recorded snapshots, not investment return"),11,MUTED,false);}}if(chart.getChildCount()==0)a.label(chart,"Not enough complete snapshots",12,MUTED,false);});}ranges.getChildAt(names.length-1).performClick();}
- void positions(LinearLayout card,Snapshot s,int max){PortfolioSummary.Values v=values(s);if(s.positions.length()==0){a.label(card,"No positions imported yet",14,MUTED,false);return;}for(int i=0;i<Math.min(max,s.positions.length());i++){JSONObject r=s.positions.optJSONObject(i);if(r==null)continue;if(i>0)ui.divider(card);JSONObject q=null;BigDecimal value=v.rows.get(i);if(v.market||value==null)try{q=new JSONObject().put("estimatedValue",value==null?JSONObject.NULL:value.toPlainString()).put("currency",r.optString("currency"));}catch(Exception ignored){}ui.position(card,r,q);String asOf=r.optString("valueAsOf",s.date);if(!v.market&&value!=null&&!asOf.isEmpty()){String source=r.optString("valueSource","");a.label(card,a.local("Recorded value")+" · "+asOf+(source.isEmpty()?"":" · "+source),11,MUTED,false);}BigDecimal cost=number(r,"cost");String c=r.optString("currency");if(value!=null&&cost!=null&&known(c)){BigDecimal gain=value.subtract(cost);a.label(card,a.local("Estimated holding gain / loss")+" · "+money(gain,c),12,gain.signum()>=0?ACCENT:0xffffa6a0,false);}}}
+ void positions(LinearLayout card,Snapshot s,int max){
+  PortfolioSummary.Values v=values(s);
+  if(s.positions.length()==0){a.label(card,"No positions imported yet",14,MUTED,false);return;}
+  for(int i=0;i<Math.min(max,s.positions.length());i++){
+   JSONObject r=s.positions.optJSONObject(i);if(r==null)continue;if(i>0)ui.divider(card);
+   LinearLayout item=a.column();item.setMinimumHeight(a.dp(56));item.setPadding(0,a.dp(5),0,a.dp(5));card.addView(item);
+   JSONObject q=null;BigDecimal value=v.rows.get(i);
+   if(v.market||value==null)try{q=new JSONObject().put("estimatedValue",value==null?JSONObject.NULL:value.toPlainString()).put("currency",r.optString("currency"));}catch(Exception ignored){}
+   ui.position(item,r,q);String asOf=r.optString("valueAsOf",s.date);
+   if(!v.market&&value!=null&&!asOf.isEmpty()){String source=r.optString("valueSource","");a.label(item,a.local("Recorded value")+" · "+asOf+(source.isEmpty()?"":" · "+source),11,MUTED,false);}
+   BigDecimal cost=number(r,"cost");String c=r.optString("currency"),symbol=r.optString("symbol");
+   if(value!=null&&cost!=null&&known(c)){BigDecimal gain=value.subtract(cost);a.label(item,a.local("Estimated holding gain / loss")+" · "+money(gain,c),12,gain.signum()>=0?ACCENT:0xffffa6a0,false);}
+   if(!symbol.isEmpty()){
+    item.setBackgroundResource(android.R.drawable.list_selector_background);item.setFocusable(true);
+    item.setContentDescription(symbol+" · "+displayAmount(value,c)+" · "+a.local("Holding details"));item.setOnClickListener(view->a.openHolding(symbol,c));
+    a.label(item,"View details",11,ACCENT,true);
+   }
+  }
+ }
+ void detailLine(LinearLayout card,String label,String value){
+  LinearLayout line=ui.row(card);line.setPadding(0,a.dp(5),0,a.dp(5));
+  line.addView(a.text(label,13,MUTED,false),new LinearLayout.LayoutParams(0,-2,1));
+  TextView text=a.text(value,14,FG,true);text.setTextDirection(View.TEXT_DIRECTION_LTR);text.setGravity(Gravity.END);
+  line.addView(text,new LinearLayout.LayoutParams(0,-2,1));
+ }
+ String displayAmount(BigDecimal value,String cc){return value==null?"—":money(value,cc);}
+ String sourceDate(JSONObject row,String field,Snapshot s){
+  String date=row.optString(field+"AsOf",s.date);String source=row.optString(field+"Source","");
+  return (date.isEmpty()?a.local("Date not recorded"):date)+(source.isEmpty()?"":" · "+source);
+ }
+ String quoteStatus(JSONObject row,JSONObject quote){
+  if(!a.marketEnabled())return "Market prices disabled";
+  if(quote==null||number(quote,"price")==null||number(quote,"price").signum()<=0||quote.optLong("quoteTime",0)<=0)return "No matching quote";
+  if(!known(row.optString("currency"))||!row.optString("currency").equals(quote.optString("currency")))return "Quote currency differs";
+  BigDecimal qty=number(row,"quantity");if(qty==null||qty.signum()<=0)return "Quantity unavailable for valuation";
+  if(a.quoteErrors.containsKey(row.optString("symbol")))return "Refresh failed; retained previous quote.";
+  return Market.fresh(quote,System.currentTimeMillis())?"Recently fetched quote":"Cached quote";
+ }
+ void holdingDetails(String symbol,String cc){
+  status();Snapshot s=new Snapshot(state);PortfolioSummary.Values basis=values(s);int index=-1;
+  for(int i=0;i<s.positions.length();i++){
+   JSONObject r=s.positions.optJSONObject(i);
+   if(r!=null&&symbol.equals(r.optString("symbol"))&&cc.equals(r.optString("currency"))){index=i;break;}
+  }
+  if(index<0){LinearLayout empty=a.card(a.root);a.label(empty,"Position no longer available",20,FG,true);a.button(empty,"Portfolio",()->a.screen("Portfolio"));return;}
+  JSONObject row=s.positions.optJSONObject(index),quote=a.quotes.optJSONObject(symbol);BigDecimal value=basis.rows.get(index),cost=number(row,"cost"),qty=number(row,"quantity");
+  LinearLayout headline=a.card(a.root);a.label(headline,symbol,30,FG,true);a.label(headline,cc+" · "+a.local(basis.market?"Market estimate":"Recorded value"),13,MUTED,false);
+  a.label(headline,displayAmount(value,cc),32,ACCENT,true);
+  if(s.derived)a.label(headline,"Quantity estimated from imported trades",12,0xffffce94,false);
+  if(s.partial||s.mixedValuations)a.label(headline,"Based on incomplete or differently dated holdings",12,0xffffce94,false);
+  if(value!=null&&!basis.market)a.label(headline,sourceDate(row,"value",s),12,MUTED,false);
+  if(value!=null&&basis.market&&quote!=null)a.label(headline,a.local("Prices as of")+" · "+a.quoteDate(quote.optLong("quoteTime",0)),12,MUTED,false);
+  LinearLayout details=a.card(a.root);ui.section(details,"Position breakdown",null,null);
+  detailLine(details,"Shares",qty==null?"—":qty.stripTrailingZeros().toPlainString());if(qty!=null&&!s.derived)a.label(details,sourceDate(row,"quantity",s),11,MUTED,false);
+  detailLine(details,"Recorded cost",displayAmount(cost,cc));if(cost!=null)a.label(details,sourceDate(row,"cost",s),11,MUTED,false);
+  if(value!=null&&cost!=null&&known(cc)){
+   BigDecimal gain=value.subtract(cost);detailLine(details,"Estimated holding gain / loss",money(gain,cc));
+   if(cost.signum()>0)detailLine(details,"Compared with recorded cost",PlanComparison.percent(gain,cost).toPlainString()+"%");
+   a.label(details,"Cost comparison only; excludes fees or dividends not reflected in recorded cost.",12,MUTED,false);
+  }
+  BigDecimal total=basis.totals.get(cc);
+  if(value!=null&&total!=null&&total.signum()>0){
+   BigDecimal weight=PlanComparison.percent(value,total);detailLine(details,"Share of valued securities",weight.toPlainString()+"%");bar(details,weight.movePointRight(2).intValue());
+   a.label(details,cc+" · "+a.local("Excludes cash and other currencies"),12,MUTED,false);
+   if(basis.missing>0||s.invalidPositions>0||s.partial||s.mixedValuations||s.derived)a.label(details,"Partial coverage",12,0xffffce94,false);
+  }
+  LinearLayout prices=a.card(a.root);ui.section(prices,"Market price",null,null);a.label(prices,quoteStatus(row,quote),14,MUTED,true);
+  if(a.marketEnabled()&&quote!=null&&known(cc)&&cc.equals(quote.optString("currency"))&&quote.optLong("quoteTime",0)>0&&number(quote,"price")!=null&&number(quote,"price").signum()>0){
+   detailLine(prices,"Price per share",money(number(quote,"price"),cc));
+   a.label(prices,a.local("Prices as of")+" · "+a.quoteDate(quote.optLong("quoteTime",0)),12,MUTED,false);
+   long fetched=quote.optLong("fetchedAt",0);if(fetched>0)a.label(prices,a.local("Fetched at")+" · "+DateFormat.getDateTimeInstance().format(new Date(fetched)),12,MUTED,false);
+   a.label(prices,quote.optString("source")+" · "+a.local("Not guaranteed real-time"),12,MUTED,false);
+   if(!basis.market)a.label(prices,"Quote is separate from the displayed recorded valuation.",12,MUTED,false);
+  }
+  if(a.marketEnabled())a.button(prices,a.quoteBusy?"Refreshing…":"Refresh prices",()->{a.requestQuotes(true);a.screen(a.tab);});else quoteConsent(prices);
+  LinearLayout activity=a.card(a.root);ui.tile(activity,"chart","Transaction history","Filter saved transactions for this holding",()->a.openActivity(symbol,cc));
+ }
+ void dataQuality(){
+  status();Snapshot s=new Snapshot(state);PortfolioSummary.Values v=values(s);
+  LinearLayout card=a.card(a.root);ui.section(card,"Data quality",null,null);
+  if(state.length()==0){a.label(card,"Waiting for first sync",14,MUTED,false);return;}
+  detailLine(card,"Shared revision",state.optString("revision","—"));
+  detailLine(card,"Positions",Integer.toString(s.positions.length()));
+  detailLine(card,"Valued positions",v.rows.size()+" / "+s.positions.length());
+  detailLine(card,"Valuation basis",a.local(v.market?"Market estimate":"Recorded values"));
+  detailLine(card,"Missing valuations",Integer.toString(v.missing+s.invalidPositions));
+  if(!s.date.isEmpty())detailLine(card,"Recorded snapshot date",s.date);
+  if(s.derived)a.label(card,"Quantity estimated from imported trades",13,0xffffce94,false);
+  if(s.partial||s.mixedValuations)a.label(card,"Based on incomplete or differently dated holdings",13,0xffffce94,false);
+  if(s.invalidPositions>0)a.label(card,"Some inconsistent positions were omitted. Review data quality.",13,0xffffce94,false);
+  LinearLayout prices=a.card(a.root);ui.section(prices,"Quote coverage",null,null);
+  if(s.positions.length()==0)a.label(prices,"No positions imported yet",14,MUTED,false);
+  else if(!a.marketEnabled())quoteConsent(prices);
+  for(int i=0;i<s.positions.length();i++){
+   JSONObject r=s.positions.optJSONObject(i);if(r==null)continue;String symbol=r.optString("symbol"),cc=r.optString("currency");
+   JSONObject quote=a.quotes.optJSONObject(symbol);if(i>0)ui.divider(prices);
+   a.label(prices,symbol+" · "+cc,15,FG,true);a.label(prices,quoteStatus(r,quote),13,MUTED,false);
+   if(a.marketEnabled()&&quote!=null&&cc.equals(quote.optString("currency"))&&quote.optLong("quoteTime",0)>0)a.label(prices,a.local("Prices as of")+" · "+a.quoteDate(quote.optLong("quoteTime",0)),11,MUTED,false);
+   if(v.rows.get(i)==null)a.label(prices,"No valuation available",12,0xffffce94,false);
+  }
+  if(a.marketEnabled()&&s.positions.length()>0)a.button(prices,a.quoteBusy?"Refreshing…":"Refresh prices",()->{a.requestQuotes(true);a.screen(a.tab);});
+ }
  void bar(LinearLayout p,int bp){ProgressBar b=new ProgressBar(a,null,android.R.attr.progressBarStyleHorizontal);b.setMax(10000);b.setProgress(Math.max(0,Math.min(bp,10000)));b.setProgressTintList(ColorStateList.valueOf(ACCENT));p.addView(b,new LinearLayout.LayoutParams(-1,a.dp(8)));}
  void portfolio(){status();Snapshot s=new Snapshot(state);PortfolioSummary.Values v=values(s);
   LinearLayout holdings=a.card(a.root);ui.section(holdings,"Your positions",null,null);positions(holdings,s,500);
   if(!v.totals.isEmpty()){LinearLayout allocation=a.card(a.root);ui.section(allocation,"Allocation",null,null);for(var total:v.totals.entrySet()){if(total.getValue().signum()<=0)continue;a.label(allocation,total.getKey()+" · "+a.local(v.market?"Market estimate":"Recorded values"),12,MUTED,false);for(int i=0;i<s.positions.length();i++){JSONObject r=s.positions.optJSONObject(i);BigDecimal n=v.rows.get(i);if(r==null||n==null||!total.getKey().equals(r.optString("currency")))continue;int bp=n.multiply(BigDecimal.valueOf(10000)).divide(total.getValue(),0,RoundingMode.HALF_EVEN).intValue();a.label(allocation,r.optString("symbol")+"  "+String.format(Locale.US,"%.1f%%",bp/100d),14,FG,true);bar(allocation,bp);}}if(v.missing>0||s.invalidPositions>0)a.label(allocation,"Partial coverage",12,0xffffce94,false);}
-  LinearLayout actions=a.card(a.root);ui.tile(actions,"chart","Transaction history","Search your saved transactions",()->a.screen("Activity"));ui.divider(actions);ui.tile(actions,"plan","Monthly investment plan","View your saved contribution plan",()->a.screen("Plan"));ui.divider(actions);ui.tile(actions,"import","Import Blink report","Review new records before syncing",()->a.screen("Import"));
+  LinearLayout actions=a.card(a.root);ui.tile(actions,"chart","Transaction history","Search your saved transactions",()->a.openActivity("",""));ui.divider(actions);ui.tile(actions,"search","Data quality","Review valuation and quote coverage",()->a.screen("Data quality"));ui.divider(actions);ui.tile(actions,"plan","Monthly investment plan","View your saved contribution plan",()->a.screen("Plan"));ui.divider(actions);ui.tile(actions,"import","Import Blink report","Review new records before syncing",()->a.screen("Import"));
  }
- void plan(boolean compact){JSONObject plan=state.optJSONObject("plan");LinearLayout c=a.card(a.root);ui.section(c,"Monthly investment plan",compact?"See all":null,()->a.screen("Plan"));if(plan==null){a.label(c,"No shared plan saved yet. Set a plan in ChatGPT.",14,MUTED,false);return;}BigDecimal budget=number(plan,"monthlyBudget");String cc=plan.optString("currency");a.label(c,budget==null?"—":money(budget,cc)+" / "+a.local("month"),25,FG,true);JSONArray targets=array(plan,"targets");for(int i=0;i<targets.length();i++){JSONObject r=targets.optJSONObject(i);if(r==null)continue;int bp=r.optInt("basisPoints");String amount=budget==null?"":money(budget.multiply(BigDecimal.valueOf(bp,4)),cc);a.label(c,r.optString("symbol")+"   "+String.format(Locale.US,"%.2f%%",bp/100d)+"   "+amount,14,FG,false);bar(c,bp);}if(!compact)a.label(c,"Change the plan in ChatGPT. No trades are executed.",12,MUTED,false);}
+ void plan(boolean compact){
+  JSONObject plan=state.optJSONObject("plan");LinearLayout c=a.card(a.root);ui.section(c,"Monthly investment plan",compact?"See all":null,()->a.screen("Plan"));
+  if(plan==null){a.label(c,"No shared plan saved yet. Set a plan in ChatGPT.",14,MUTED,false);return;}
+  BigDecimal budget=number(plan,"monthlyBudget");String cc=plan.optString("currency");
+  a.label(c,budget==null?"—":money(budget,cc)+" / "+a.local("month"),25,FG,true);
+  JSONArray targets=array(plan,"targets");
+  for(int i=0;i<targets.length();i++){
+   JSONObject r=targets.optJSONObject(i);if(r==null)continue;int bp=r.optInt("basisPoints");String amount=budget==null?"":money(budget.multiply(BigDecimal.valueOf(bp,4)),cc);
+   a.label(c,r.optString("symbol")+"   "+String.format(Locale.US,"%.2f%%",bp/100d)+"   "+amount,14,FG,false);bar(c,bp);
+  }
+  if(compact)return;
+  a.label(c,"Change the plan in ChatGPT. No trades are executed.",12,MUTED,false);
+  JSONArray excluded=array(plan,"excluded");if(excluded.length()>0){List<String> symbols=new ArrayList<>();for(int i=0;i<excluded.length();i++)symbols.add(excluded.optString(i));a.label(c,a.local("Excluded from plan")+" · "+String.join(", ",symbols),12,MUTED,false);}
+  Snapshot s=new Snapshot(state);PortfolioSummary.Values v=values(s);
+  boolean complete=!s.derived&&!s.partial&&s.invalidPositions==0&&(v.market||!s.mixedValuations);
+  PlanComparison comparison=PlanComparison.calculate(plan,s.positions,v,complete);
+  LinearLayout compare=a.card(a.root);ui.section(compare,"Current vs target allocation",null,null);
+  if(comparison==null){a.label(compare,"A complete matching securities valuation is needed for this comparison.",14,MUTED,false);return;}
+  a.label(compare,cc+" · "+a.local(v.market?"Market estimate":"Recorded values"),12,MUTED,false);
+  a.label(compare,a.local("Eligible securities")+" · "+money(comparison.total,cc),15,FG,true);
+  if(v.market&&v.oldest!=Long.MAX_VALUE)a.label(compare,a.local("Prices as of")+" · "+a.quoteDate(v.oldest),12,MUTED,false);
+  else if(!s.date.isEmpty())a.label(compare,a.local("As of")+" · "+s.date,12,MUTED,false);
+  for(int i=0;i<targets.length();i++){
+   JSONObject r=targets.optJSONObject(i);if(r==null)continue;String symbol=r.optString("symbol");BigDecimal current=comparison.weights.get(symbol),target=BigDecimal.valueOf(r.optInt("basisPoints"),2);
+   ui.divider(compare);a.label(compare,symbol,16,FG,true);detailLine(compare,"Current allocation",current.toPlainString()+"%");bar(compare,current.movePointRight(2).intValue());
+   detailLine(compare,"Target allocation",target.toPlainString()+"%");bar(compare,target.movePointRight(2).intValue());
+  }
+  if(comparison.otherWeight.signum()>0)detailLine(compare,"Other eligible securities",comparison.otherWeight.toPlainString()+"%");
+  a.label(compare,"Excludes cash, other currencies and plan exclusions. Comparison only, not a trade recommendation.",12,MUTED,false);
+ }
  void insights(){status();if(array(state,"analyses").length()==0){LinearLayout c=a.card(a.root);a.label(c,"No saved insights yet",22,FG,true);a.label(c,"Your saved ChatGPT research will appear here.",14,MUTED,false);}new SyncPage(a).showAnalyses();}
 }

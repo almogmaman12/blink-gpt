@@ -45,6 +45,42 @@ public class AppSmokeTest{
    scenario.onActivity(a->{a.data=new JSONObject();a.getPreferences(0).edit().clear().commit();});
   }
  }
+ @Test public void reviewScreensRenderSyntheticRecords() throws Exception {
+  try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
+   scenario.onActivity(a->{
+    try{
+     a.getPreferences(0).edit().clear().commit();
+     a.data=new JSONObject("""
+       {"transactions":[{"date":"2026-01-01","type":"buy","symbol":"DEMO","currency":"USD","amount":"-20"},{"date":"2026-02-01","type":"deposit","currency":"ILS","amount":"100"}]}
+       """);
+     a.openActivity("DEMO","USD");
+     assertTrue(hasText(a.root,"1 / 1 · matching transactions"));
+     assertTrue(hasText(a.root,"$-20.00"));
+     assertFalse(hasText(a.root,"2026-02"));
+     a.openActivity("","");assertTrue(hasText(a.root,"2 / 2 · matching transactions"));
+     JSONObject state=new JSONObject("""
+       {"revision":7,"holdings":{"asOf":"2026-02-01","holdings":[{"symbol":"DEMO","currency":"USD","quantity":"2","value":"30","cost":"20"}]},"plan":{"currency":"USD","monthlyBudget":"100","targets":[{"symbol":"DEMO","basisPoints":10000}]}}
+       """);
+     // Inject synthetic read-only state; do not link accounts or use network in these UI assertions.
+     a.root.removeAllViews();new CloudDashboard(a,new PortfolioSync(a),state).holdingDetails("DEMO","USD");
+     assertTrue(hasText(a.root,"Position breakdown"));assertTrue(hasText(a.root,"$30.00"));
+     a.root.removeAllViews();new CloudDashboard(a,new PortfolioSync(a),state).dataQuality();
+     assertTrue(hasText(a.root,"Valued positions"));assertTrue(hasText(a.root,"1 / 1"));
+     a.root.removeAllViews();new CloudDashboard(a,new PortfolioSync(a),state).plan(false);
+     assertTrue(hasText(a.root,"Current vs target allocation"));assertTrue(hasText(a.root,"100.00%"));
+     a.getPreferences(0).edit().putBoolean("hebrewUi",true).commit();
+     a.root.removeAllViews();new CloudDashboard(a,new PortfolioSync(a),state).holdingDetails("DEMO","USD");
+     assertTrue(hasText(a.root,"פירוט ההחזקה"));
+     a.getPreferences(0).edit().clear().commit();a.data=new JSONObject();
+    }catch(Exception e){throw new AssertionError(e);}
+   });
+  }
+ }
+ private boolean hasText(android.view.View view,String expected){
+  if(view instanceof android.widget.TextView && expected.equals(((android.widget.TextView)view).getText().toString()))return true;
+  if(view instanceof android.view.ViewGroup){android.view.ViewGroup group=(android.view.ViewGroup)view;for(int i=0;i<group.getChildCount();i++)if(hasText(group.getChildAt(i),expected))return true;}
+  return false;
+ }
  void capture(String name)throws Exception{
   android.app.Instrumentation i=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation();i.waitForIdleSync();android.graphics.Bitmap bitmap=i.getUiAutomation().takeScreenshot();assertNotNull(bitmap);
   java.io.File dir=new java.io.File(i.getTargetContext().getCacheDir(),"ui-screens");assertTrue(dir.isDirectory()||dir.mkdirs());try(java.io.FileOutputStream out=new java.io.FileOutputStream(new java.io.File(dir,name+".png"))){assertTrue(bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG,100,out));}finally{bitmap.recycle();}
